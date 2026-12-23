@@ -6,11 +6,12 @@ import BoltUI
 import Core
 import SwiftUI
 
-/// A row in the email list: sender and date over the subject.
+/// A row in the email list: sender, date, subject and a short preview, with marks for unread, flagged and attachments.
 struct EmailCellView: View {
     let email: Email
 
     @Environment(FeatureFlags.self) private var flags: FeatureFlags
+    @ScaledMetric(relativeTo: .headline) private var dotSize: CGFloat = 10.0
 
     private var date: String? {
         (email.received ?? email.sent).map {
@@ -20,24 +21,51 @@ struct EmailCellView: View {
 
     // MARK: View
     var body: some View {
-        VStack(alignment: .leading) {
-            HStack {
-                Text(verbatim: email.senderName)
-                    .lineLimit(1)
-                    .font(.headline)
-                Spacer()
-                if let date {
-                    Text(verbatim: date)
+        HStack(alignment: .firstTextBaseline, spacing: 10.0) {
+            Circle()
+                .fill(email.isUnread ? AnyShapeStyle(.tint) : AnyShapeStyle(.clear))
+                .frame(width: dotSize, height: dotSize)
+                .accessibilityLabel("unread_label")
+                .accessibilityHidden(!email.isUnread)
+            VStack(alignment: .leading, spacing: 2.0) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(verbatim: email.senderName)
+                        .font(.body.weight(email.isUnread ? .semibold : .regular))
                         .lineLimit(1)
-                        .font(.footnote)
+                    Spacer()
+                    if let date {
+                        Text(verbatim: date)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .layoutPriority(1.0)
+                    }
+                }
+                HStack(alignment: .firstTextBaseline) {
+                    subject
+                        .font(.subheadline.weight(email.isUnread ? .semibold : .regular))
+                        .lineLimit(1)
+                    Spacer()
+                    if email.hasAttachments {
+                        Image(systemName: "paperclip")
+                            .foregroundStyle(.secondary)
+                            .accessibilityLabel("attachments_label")
+                    }
+                    if email.hasFlag(.flagged) {
+                        Image(systemName: "flag.fill")
+                            .foregroundStyle(.orange)
+                            .accessibilityLabel("flagged_label")
+                    }
+                }
+                .font(.footnote)
+                if let preview: String = email.previewText {
+                    Text(verbatim: preview)
+                        .font(.subheadline)
                         .foregroundStyle(.secondary)
+                        .lineLimit(2)
                 }
             }
-            subject
-                .lineLimit(1)
-                .font(.subheadline)
         }
-        .padding(.leading, 20)
         .accessibilityElement(children: .combine)
     }
 
@@ -58,12 +86,20 @@ extension Email {
         guard let label: String = first.label, !label.isEmpty else { return first.value }
         return label
     }
+
+    var isUnread: Bool { !hasFlag(.seen) }
+
+    /// The preview on one line, or `nil` if there is nothing to show.
+    var previewText: String? {
+        let words: [Substring] = (preview ?? "").split(whereSeparator: \.isWhitespace)
+        return words.isEmpty ? nil : words.joined(separator: " ")
+    }
 }
 
 #Preview("Email Cell") {
     @Previewable @State var flags: FeatureFlags = FeatureFlags(distribution: .current)
 
-    EmailCellView(email: Email(from: [EmailAddress("ann@example.com", label: "Ann Example")], sent: Date(), subject: "Quarterly plan"))
+    EmailCellView(email: Email(from: [EmailAddress("ann@example.com", label: "Ann Example")], sent: Date(), subject: "Quarterly plan", flags: [.flagged], hasAttachments: true, preview: "The draft is attached. Comments by Friday, please."))
         .environment(flags)
         .padding()
 }

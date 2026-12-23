@@ -77,8 +77,8 @@ struct EmailListView: View {
                 }) {
                     EmailCellView(email: email)
                 }
-                .listRowSeparator(.hidden)
                 .navigationLinkIndicatorVisibility(.hidden)
+                .listRowSeparator(.hidden, edges: .top)
             }
             .listStyle(.plain)
         }
@@ -122,7 +122,7 @@ struct EmailListView: View {
                 DrawerView(showDrawer: $showDrawer, selection: $selection)
                     .accessibilityHidden(!showDrawer)
             }
-            .navigationTitle("inbox_header")
+            .navigationTitle(shownMailbox?.mailbox.displayName ?? "")
             .toolbar {
                 ToolbarItem(placement: .leading) {
                     Button {
@@ -145,6 +145,17 @@ struct MailboxSelection: Hashable {
     /// The `id` of the account in the `AccountManager` that the mailbox belongs to.
     let accountID: UUID
     let mailbox: Mailbox
+}
+
+/// Extends `Mailbox` with its name for display.
+extension Mailbox {
+    /// The folder's own name without its parents, such as "Alpha" for "Projects/Alpha". The inbox, which IMAP always
+    /// calls "INBOX", is localized.
+    var displayName: String {
+        guard role != .inbox else { return String(localized: "inbox_header") }
+        guard let pathSeparator, let last: Substring = name.split(separator: pathSeparator).last else { return name }
+        return String(last)
+    }
 }
 
 #Preview("Email List View") {

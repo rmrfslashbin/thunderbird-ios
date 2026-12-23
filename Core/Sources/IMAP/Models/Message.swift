@@ -16,7 +16,11 @@ public struct Message: Sendable {
     public fileprivate(set) var gmailLabels: Set<GmailLabel>
     public fileprivate(set) var gmailMessageID: UInt64?
     public fileprivate(set) var gmailThreadID: UInt64?
+    /// Whether the message has files attached, judged from its structure; `false` if the structure wasn't fetched.
+    public fileprivate(set) var hasAttachments: Bool
     public fileprivate(set) var internalDate: Date?
+    /// A short plain-text excerpt from the server, described in [RFC 8970](https://www.rfc-editor.org/info/rfc8970).
+    public fileprivate(set) var preview: String?
     public fileprivate(set) var threadID: String?
     public fileprivate(set) var uid: UID?
 
@@ -28,7 +32,9 @@ public struct Message: Sendable {
         gmailLabels: [GmailLabel] = [],
         gmailMessageID: UInt64? = nil,
         gmailThreadID: UInt64? = nil,
+        hasAttachments: Bool = false,
         internalDate: Date? = nil,
+        preview: String? = nil,
         threadID: String? = nil,
         uid: UID? = nil
     ) {
@@ -39,7 +45,9 @@ public struct Message: Sendable {
         self.gmailLabels = Set(gmailLabels)
         self.gmailMessageID = gmailMessageID
         self.gmailThreadID = gmailThreadID
+        self.hasAttachments = hasAttachments
         self.internalDate = internalDate
+        self.preview = preview
         self.threadID = threadID
         self.uid = uid
     }
@@ -56,6 +64,7 @@ extension Message {
         case gmailMessageID(UInt64)
         case gmailThreadID(UInt64)
         case internalDate(Date)
+        case preview(String)
         case threadID(String)
         case uid(UID)
 
@@ -87,6 +96,11 @@ extension Message {
                     return nil
                 }
                 self = .internalDate(date)
+            case .preview(let preview):
+                guard let preview else {
+                    return nil
+                }
+                self = .preview(String(preview))
             case .threadID(let threadID):
                 guard let threadID: String = String(threadID: threadID) else {
                     return nil
@@ -110,6 +124,7 @@ extension Message {
             case .gmailLabels(let labels): "\(id): \(labels)"
             case .gmailMessageID(let id), .gmailThreadID(let id): "\(self.id): \(id)"
             case .internalDate(let date): "\(id): \(date)"
+            case .preview(let preview): "\(id): \(preview)"
             case .uid(let uid): "\(id): \(uid)"
             }
         }
@@ -131,6 +146,7 @@ extension Message {
             case .gmailMessageID: "gmailMessageID"
             case .gmailThreadID: "gmailThreadID"
             case .internalDate: "internalDate"
+            case .preview: "preview"
             case .threadID: "threadID"
             case .uid: "uid"
             }
@@ -143,8 +159,8 @@ extension Message {
             switch component {
             case .bodyPart(_, let data):
                 message.body = try? Body(data)
-            case .bodyStructure:
-                break  // Only decode complete message body
+            case .bodyStructure(let structure, _):
+                message.hasAttachments = structure.hasAttachments
             case .emailID(let emailID):
                 message.emailID = emailID
             case .envelope(let envelope):
@@ -159,6 +175,8 @@ extension Message {
                 message.gmailThreadID = gmailThreadID
             case .internalDate(let internalDate):
                 message.internalDate = internalDate
+            case .preview(let preview):
+                message.preview = preview
             case .threadID(let threadID):
                 message.threadID = threadID
             case .uid(let uid):
