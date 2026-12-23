@@ -8,20 +8,20 @@
 
 //Account setup
 "accounts_heading" = "Accounts";
-"account_oauth_sign_in_button" = "Sign in";
+"account_oauth_sign_in_button" = "Sign In";
 "account_sign_out_button" = "Sign out";
 "account_oauth_sign_in_with_google_button" = "Sign in with Google";
 "account_oauth_sign_in_description" = "We'll redirect you to your email provider to sign in. You need to grant the app access to your email account.";
 "account_oauth_loading_message" = "Signing in using OAuth";
 "account_oauth_loading_error" = "OAuth sign in failed";
-"account_oauth_token_expired" = "OAuth token expired";
-"account_oauth_token_valid" = "OAuth token saved";
-"account_oauth_token_empty" = "OAuth token not found";
+"account_oauth_token_expired" = "Sign-in expired";
+"account_oauth_token_valid" = "Signed in";
+"account_oauth_token_empty" = "Not signed in";
 "account_server_settings_name_label" = "Account Name";
 "account_server_settings_email_value_label" = "Email Address";
 "account_server_settings_email_label_label" = "Your Name";
 "account_server_settings_protocol_type_label" = "Protocol";
-"account_server_settings_security_label" = "Connection Security";
+"account_server_settings_security_label" = "Security";
 "account_server_settings_host_label" = "Hostname";
 "account_server_settings_port_label" = "Port";
 "imap_text" = "Internet Mail Access Protocol";
@@ -30,14 +30,14 @@
 "jmap_text" = "JSON Meta Application Protocol";
 "account_choose_email_type_label" = "Choose Email Account Type";
 "account_server_settings_server_label" = "Server";
-"account_incoming_server_label" = "Incoming Server";
-"account_outgoing_server_label" = "Outgoing Server";
-"account_server_edit_configuration" = "Edit Configuration";
+"account_incoming_server_label" = "Incoming Mail";
+"account_outgoing_server_label" = "Outgoing Mail";
+"account_server_edit_configuration" = "Server Settings";
 "account_server_manual_configuration" = "Manual Account Setup";
 "account_server_information_title" = "Account Information";
 "configuration_IMAP_not_supported" = "IMAP currently not supported";
 "account_server_settings_authentication_client_certificate" = "Client Certificate";
-"account_server_settings_authentication_label" = "Authentication Type";
+"account_server_settings_authentication_label" = "Sign in with";
 "account_server_settings_authentication_password_cleartext" = "Password";
 "account_server_settings_authentication_password_encrypted" = "Encrypted Password";
 "account_server_settings_authentication_client_oauth" = "OAuth 2.0";
@@ -49,6 +49,38 @@
 "server_setup_incoming_tip" = "* Port 443 (JMAP) and Port 993 (IMAP) are common secure ports";
 "server_setup_outgoing_tip" = "* Port 465 and 587 (SMTP) are common secure ports";
 
+
+"account_add_footer" = "The app looks up your provider's server settings from your email address.";
+"account_not_found" = "The settings for this address couldn't be found. Enter them below. Your email provider lists them in its help pages.";
+"account_password_footer" = "Some providers need an app password, which you create in your account on their website.";
+"account_remove_button" = "Remove";
+"account_remove_title" = "Remove Account?";
+"account_remove_message %@" = "%@ and its password will be removed from this app. The mail stays on the server.";
+"account_searching" = "Finding settings";
+"account_security_none" = "None";
+"account_security_none_warning" = "Without security, others on the network can read your password and mail.";
+"account_server_settings_username_label" = "User Name";
+"account_sign_in_provider" = "Provider's Website";
+"account_signing_in" = "Signing in";
+"cancel_button" = "Cancel";
+
+//Errors
+"error_title" = "Something Went Wrong";
+"error_cannot_connect %@" = "Can't reach %@. Check the server name and port, and your internet connection.";
+"error_disconnected" = "The mail server ended the connection. Try again in a moment.";
+"error_no_address" = "Enter an email address.";
+"error_no_credential" = "There's no saved password for this account. Tap the account in Settings to sign in again.";
+"error_offline" = "The internet connection appears to be offline. Try again when you're connected.";
+"error_other %@" = "The mail server and the app didn't understand each other. (%@)";
+"error_provider_not_supported" = "Signing in on the provider's website isn't available for this address. Use a password instead.";
+"error_sign_in" = "The mail server didn't accept the sign-in. Check the email address and password.";
+"error_sign_in %@" = "The mail server didn't accept the sign-in. Check the email address and password. The server said: \U201C%@\U201D";
+"error_sign_in_again" = "Your sign-in has expired. Tap the account in Settings to sign in again.";
+"error_starttls" = "This server doesn't offer STARTTLS. Choose TLS for the security instead.";
+"error_timed_out" = "The mail server didn't answer in time. Check the security and port in the server settings.";
+"error_unavailable" = "The mail server can't sign anyone in right now. Try again later.";
+"error_unreadable_message" = "This message can't be read.";
+"error_untrusted" = "A secure connection couldn't be made, so nothing was sent. Check the server name, security and port.";
 
 //In development strings
 "demo_button" = "Demo";
@@ -98,8 +130,8 @@
 "new_messages_will_appear" = "New messages will appear here as they arrive";
 "add_another_account" = "Add another account";
 "add_account_header" = "Add Account";
-"auto_account_header" = "Connect Account";
-"edit_account_header" = "Configure Account";
+"auto_account_header" = "Sign In";
+"edit_account_header" = "Account";
 
 //Action buttons
 "delete_button" = "Delete";

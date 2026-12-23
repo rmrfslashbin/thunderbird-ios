@@ -13,7 +13,6 @@ extension View {
     /// `error`.
     ///
     /// - Important: No view applies this modifier, so errors set on the account manager are never shown.
-    // TODO: Apply `.error()` to the app's root view, so the errors the account screens report reach the user (#619).
     func error() -> some View {
         modifier(ErrorView())
     }
@@ -60,8 +59,8 @@ struct ErrorAlert: ViewModifier {
     // MARK: ViewModifier
     func body(content: Content) -> some View {
         content
-            .alert("Error", isPresented: isPresented, actions: {}) {
-                Text(error.map { "\($0)" } ?? "An unknown error occurred")
+            .alert("error_title", isPresented: isPresented, actions: {}) {
+                Text(verbatim: error?.message ?? "")
             }
     }
 }

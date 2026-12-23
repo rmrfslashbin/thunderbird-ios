@@ -37,15 +37,26 @@ class CapabilityHandler: IMAPCommandHandler, @unchecked Sendable {
         self.tag = tag
     }
 
+    /// The error to report when the server answers `NO`.
+    func refusal(_ text: ResponseText) -> IMAPError {
+        .commandFailed(text.text)
+    }
+
     func channelRead(context: ChannelHandlerContext, data: NIOAny) {
         let response: Response = unwrapInboundIn(data)
         clientBug = response.clientBug
         switch response {
         case .tagged(let taggedResponse):
             switch taggedResponse.state {
-            case .bad(let text), .no(let text):
+            case .bad(let text):
                 promise.fail(IMAPError.commandFailed(text.text))
-            case .ok:
+            case .no(let text):
+                promise.fail(refusal(text))
+            case .ok(let text):
+                // Many servers list the capabilities in the reply instead of in a response of their own
+                if case .capability(let capabilities)? = text.code {
+                    self.capabilities = capabilities.map { Capability($0) }
+                }
                 promise.succeed(capabilities)
             }
         case .untagged(let payload):

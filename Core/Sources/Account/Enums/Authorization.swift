@@ -36,7 +36,7 @@ public enum Authorization: CustomStringConvertible, Equatable, Sendable {
         case .basic(let user, let password):
             "\(user):\(password)".data(using: .utf8)!.base64EncodedString()
         case .oauth(_, let token, let refreshToken):
-            "\(token):\(token.tokenExpiration?.timeIntervalSince1970, default: "0"):\(refreshToken)"
+            "\(token.value):\(token.tokenExpiration?.timeIntervalSince1970, default: "0"):\(refreshToken.value)"
                 .data(using: .utf8)!
                 .base64EncodedString()
         case .none:
@@ -86,25 +86,36 @@ public enum Authorization: CustomStringConvertible, Equatable, Sendable {
     ///   - user: The username used for authorization.
     ///   - password: The password used for authorization.
     init(user: String, password: String?) {
-        let password: String = password ?? ""
-        if !user.isEmpty,
-            let data: Data = Data(base64Encoded: password),
-            let components: [String] = String(data: data, encoding: .utf8)?.components(separatedBy: ":")
-        {
-            switch components.count {
-            case 3:
-                let expDate: Date = Date(timeIntervalSince1970: TimeInterval(components[1]) ?? 0)
-                self = .oauth(user: user, token: .bearer(components[0], expDate), refresh: .refresh(components[2]))
-            case 2:
-                self = .basic(user: user, password: components[1])
-            default:
-                self = .none
-            }
+        guard !user.isEmpty,
+            let data: Data = Data(base64Encoded: password ?? ""),
+            let stored: String = String(data: data, encoding: .utf8)
+        else {
+            self = .none
+            return
+        }
+        // Checked first, because a password can contain any character, the separator included
+        if stored.hasPrefix("\(user):") {
+            self = .basic(user: user, password: String(stored.dropFirst(user.count + 1)))
+            return
+        }
+        let components: [String] = stored.split(separator: ":", maxSplits: 2, omittingEmptySubsequences: false).map { String($0) }
+        if components.count == 3, let expiration: TimeInterval = TimeInterval(components[1]) {
+            self = .oauth(user: user, token: .bearer(components[0], Date(timeIntervalSince1970: expiration)), refresh: .refresh(components[2]))
+        } else if components.count > 1 {
+            self = .basic(user: user, password: components.dropFirst().joined(separator: ":"))  // Stored for another user name
         } else {
             self = .none
         }
     }
 
     /// Required for `CustomStringConvertible` conformance.
-    public var description: String { value }
+    ///
+    /// Leaves the credential out, because descriptions end up in logs.
+    public var description: String {
+        switch self {
+        case .basic: "Basic"
+        case .oauth: "Bearer"
+        case .none: "None"
+        }
+    }
 }

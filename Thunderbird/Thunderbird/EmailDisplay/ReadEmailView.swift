@@ -100,7 +100,7 @@ struct ReadEmailView: View {
             ContentUnavailableView {
                 Label("email_failed", systemImage: "exclamationmark.triangle")
             } description: {
-                Text(verbatim: "\(error)")
+                Text(verbatim: error.message)
             } actions: {
                 Button("retry_button") {
                     Task { await load() }

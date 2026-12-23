@@ -91,6 +91,20 @@ extension ServerProtocol {
     ///
     /// - Parameter serverType: The autoconfiguration server type.
     /// - Returns: A matching protocol, or `nil` when the server type is unsupported (e.g., POP3).
+    /// How to protect a connection when nothing else is known about the server.
+    public var defaultConnectionSecurity: Server.ConnectionSecurity { self == .smtp ? .startTLS : .tls }
+
+    /// The port that servers normally use for a kind of connection security (RFC 8314, section 3).
+    public func standardPort(_ connectionSecurity: Server.ConnectionSecurity) -> Int {
+        switch (self, connectionSecurity) {
+        case (.imap, .tls): 993
+        case (.imap, _): 143
+        case (.jmap, _): 443
+        case (.smtp, .tls): 465
+        case (.smtp, _): 587
+        }
+    }
+
     init?(_ serverType: EmailProvider.Server.ServerType) {
         switch serverType {
         case .imap: self = .imap

@@ -5,12 +5,13 @@
 import Foundation
 @testable import IMAP
 import NIOCore
+import NIOSSL
 import Testing
 
 struct IMAPErrorTests {
 
-    // `IMAPClient` reports a failed command as "command failed", whatever the cause, with one exception: a rejected
-    // credential keeps its identity and its detail, because the account layer has to act on it differently.
+    // `IMAPClient` reports most failed commands as "command failed". A rejected credential and a connection that failed
+    // keep their identity, because someone can do something about them.
 
     //Expect: Pass the error through unchanged, the server's reason included.
     //Case: When the command failed because the server rejected the credential.
@@ -30,12 +31,10 @@ struct IMAPErrorTests {
     }
 
     //Expect: Report that the command failed, naming the command.
-    //Case: When the command failed for any other reason: a timeout, a failure reported by the server, a lost
-    //  connection, or an error from outside the IMAP module.
+    //Case: When the command failed for any other reason: a failure reported by the server, or an error from outside
+    //  the IMAP module.
     @Test(arguments: [
-        IMAPError.timedOut(seconds: 60) as any Error,
-        IMAPError.commandFailed("Invalid SASL argument"),
-        IMAPError.notConnected,
+        IMAPError.commandFailed("Invalid SASL argument") as any Error,
         URLError(.networkConnectionLost)
     ])
     func init_reportsCommandFailed_whenCommandFailedForAnotherReason(_ input: any Error) {
@@ -47,6 +46,18 @@ struct IMAPErrorTests {
 
         // Assert
         #expect(actual == expected)
+    }
+
+    //Expect: Pass the error through.
+    //Case: When the connection failed, whatever the command was.
+    @Test(arguments: [
+        (IMAPError.timedOut(seconds: 60) as any Error, IMAPError.timedOut(seconds: 60)),
+        (IMAPError.notConnected, .notConnected),
+        (ChannelError.ioOnClosedChannel, .serverDisconnected),
+        (NIOSSLError.unableToValidateCertificate, .untrustedConnection("unableToValidateCertificate"))
+    ])
+    func init_passesErrorThrough_whenConnectionFailed(_ input: any Error, _ expected: IMAPError) {
+        #expect(IMAPError(input, executing: CapabilityCommand()) == expected)
     }
 
     //Expect: Describe the failure with the server's text, followed by its reason when it gave one.

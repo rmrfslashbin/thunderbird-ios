@@ -62,7 +62,7 @@ struct EmailListView: View {
                 ContentUnavailableView {
                     Label("mailbox_failed", systemImage: "exclamationmark.triangle")
                 } description: {
-                    Text(verbatim: "\(error)")
+                    Text(verbatim: error.message)
                 } actions: {
                     Button("retry_button") {
                         Task { await refresh() }

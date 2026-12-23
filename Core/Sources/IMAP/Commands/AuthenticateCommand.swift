@@ -190,7 +190,7 @@ class AuthenticateHandler: IMAPCommandHandler, @unchecked Sendable {
                 // NO: "authenticate failure: unsupported authentication mechanism, credentials rejected"
                 // (RFC 3501, section 6.2.2). For the OAuth mechanisms `IMAPClient` checks that the server
                 // advertises the mechanism before sending, so in practice this is a rejected credential.
-                promise.fail(IMAPError.authenticationFailed(text.text, failure: failure))
+                promise.fail(IMAPError.signInRefused(text, failure: failure))
             case .bad(let text):
                 // BAD: "command unknown or arguments invalid, authentication exchange cancelled". A protocol
                 // problem and not a verdict on the credential, so it stays a plain command failure and

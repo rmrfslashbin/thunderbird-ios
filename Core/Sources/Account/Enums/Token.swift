@@ -45,5 +45,12 @@ public enum Token: CustomStringConvertible, Equatable, Sendable {
     }
 
     /// Required for `CustomStringConvertible` conformance.
-    public var description: String { value }
+    ///
+    /// Leaves the token out, because descriptions end up in logs.
+    public var description: String {
+        switch self {
+        case .bearer: "Access token"
+        case .refresh: "Refresh token"
+        }
+    }
 }

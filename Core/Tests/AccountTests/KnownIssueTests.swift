@@ -40,9 +40,7 @@ struct KnownIssueTests {
         let actual = input.description.contains(input.password)
 
         // Assert
-        withKnownIssue("Tracked in #666") {
-            #expect(actual == false)
-        }
+        #expect(actual == false)
     }
 
     //Expect: Leave the password out of the description.
@@ -56,9 +54,7 @@ struct KnownIssueTests {
         let actual = input.description.contains(input.password)
 
         // Assert
-        withKnownIssue("Tracked in #666") {
-            #expect(actual == false)
-        }
+        #expect(actual == false)
     }
 
     //Expect: Read the credential back as the same user and password.
@@ -72,8 +68,6 @@ struct KnownIssueTests {
         let actual = Authorization(user: "user@example.com", password: expected.password)
 
         // Assert
-        withKnownIssue("Tracked in #667") {
-            #expect(actual == expected)
-        }
+        #expect(actual == expected)
     }
 }
