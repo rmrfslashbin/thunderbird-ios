@@ -13,21 +13,13 @@ import SwiftUI
 /// email pushes `ReadEmailView`, and the compose button pushes `ComposeView`. The menu button in the toolbar opens
 /// `DrawerView`. `ContentView` presents this view once an account exists.
 ///
-/// - Important: Until the mailbox returns emails, the list shows `TempEmail.sampleData` placeholders. That includes
-///   while a newly chosen mailbox loads, when loading fails, which also presents the error in an alert, and when the
-///   mailbox has no emails.
+/// `MailboxLoader` decides whether there are emails, none, a load in progress or an error to show.
 struct EmailListView: View {
     @Environment(AccountManager.self) private var accountManager: AccountManager
-    @State private var emails: [Email] = []
-    @State private var error: Error?
-    @State private var isRefreshing: Bool = false
+    @State private var loader: MailboxLoader = MailboxLoader()
     @State private var path: NavigationPath = NavigationPath()
     @State private var selection: MailboxSelection?
-    @State private var selections: Set<UUID> = []
     @State private var showDrawer: Bool = false
-    #if os(iOS)
-    @State private var editMode: EditMode = .inactive
-    #endif
 
     // Shown until a mailbox is chosen; made once so its `id` doesn't change and restart the load
     private static let inbox: Mailbox = Mailbox("INBOX", role: .inbox)
@@ -46,26 +38,57 @@ struct EmailListView: View {
         shownMailbox.flatMap { accountManager.account(for: $0.accountID) }
     }
 
-    /// Load the shown mailbox's emails into the list.
-    ///
-    /// Does nothing if there are no accounts. If loading throws, the error is kept for the alert and the current
-    /// list is kept. A load that finishes after another mailbox was chosen is dropped, error included, since loads
-    /// can overlap.
+    /// Load the shown mailbox. Does nothing if there are no accounts.
     private func refresh() async {
         guard let shown: MailboxSelection = shownMailbox,
             let account: Account = shownAccount
         else { return }
-        isRefreshing = true
-        defer { isRefreshing = false }
-        do {
-            let emails: [Email] = try await account.emails(inMailbox: shown.mailbox)
-            guard shown == shownMailbox else { return }
-            self.emails = emails
-        } catch is CancellationError {
-            // The view went away or the refresh was abandoned: nothing to report
-        } catch {
-            guard shown == shownMailbox else { return }
-            self.error = AccountError(error) ?? error
+        await loader.load(shown) {
+            try await account.emails(inMailbox: shown.mailbox)
+        }
+    }
+
+    @ViewBuilder private var content: some View {
+        switch loader.content {
+        case .loading:
+            ProgressView("mailbox_loading")
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        case .empty:
+            unavailable {
+                ContentUnavailableView("empty_mailbox", systemImage: "tray", description: Text("new_messages_will_appear"))
+            }
+        case .failed(let error):
+            unavailable {
+                ContentUnavailableView {
+                    Label("mailbox_failed", systemImage: "exclamationmark.triangle")
+                } description: {
+                    Text(verbatim: "\(error)")
+                } actions: {
+                    Button("retry_button") {
+                        Task { await refresh() }
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+            }
+        case .emails(let emails):
+            List(emails) { email in
+                NavigationLink(destination: {
+                    ReadEmailView(email, account: shownAccount)
+                }) {
+                    EmailCellView(email: email)
+                }
+                .listRowSeparator(.hidden)
+                .navigationLinkIndicatorVisibility(.hidden)
+            }
+            .listStyle(.plain)
+        }
+    }
+
+    // Scrolls, so pull to refresh works when there is no list
+    private func unavailable(@ViewBuilder _ content: () -> some View) -> some View {
+        ScrollView {
+            content()
+                .containerRelativeFrame(.vertical)
         }
     }
 
@@ -73,41 +96,11 @@ struct EmailListView: View {
     var body: some View {
         NavigationStack(path: $path) {
             ZStack(alignment: .bottomTrailing) {
-                if !emails.isEmpty {
-                    VStack {
-                        List(emails, id: \.id, selection: $selections) { email in
-                            NavigationLink(destination: {
-                                ReadEmailView(email, account: shownAccount)
-                            }) {
-                                EmailCellView(email: email)
-                            }
-                            .listRowSeparator(.hidden)
-                            .navigationLinkIndicatorVisibility(.hidden)
-                            .accessibilityHidden(showDrawer)
-                        }
-                        .listStyle(.plain)
-                    }
+                content
                     .refreshable {
                         await refresh()
                     }
-                } else {
-                    VStack {
-                        List(TempEmail.sampleData, id: \.uuid, selection: $selections) { email in
-                            NavigationLink(destination: {
-                                ReadEmailView(email)
-                            }) {
-                                EmailCellView(email: email)
-                            }
-                            .listRowSeparator(.hidden)
-                            .navigationLinkIndicatorVisibility(.hidden)
-                            .accessibilityHidden(showDrawer)
-                        }
-                        .listStyle(.plain)
-                    }
-                    .refreshable {
-                        await refresh()
-                    }
-                }
+                    .accessibilityHidden(showDrawer)
                 Button {
                     path.append("compose")
                 } label: {
@@ -139,14 +132,11 @@ struct EmailListView: View {
                     }.accessibilityHidden(showDrawer)
                 }
             }
-            .onChange(of: shownMailbox) {
-                emails = []  // Don't show, or open, the previous mailbox's emails while the new one loads
-            }
             .task(id: shownMailbox) {
                 await refresh()
             }
         }
-        .error($error)
+        .error($loader.refreshError)
     }
 }
 
