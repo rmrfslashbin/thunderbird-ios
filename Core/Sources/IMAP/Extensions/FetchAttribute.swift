@@ -30,7 +30,7 @@ extension [FetchAttribute] {
         .gmailMessageID,
         .gmailThreadID,
         .internalDate,
-        .preview(lazy: true),
+        .preview(lazy: false),  // A lazy preview may come back empty, and nothing asks for it again
         .threadID,
         .uid
     ]

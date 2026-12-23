@@ -92,4 +92,17 @@ import Testing
     ]) func senderName(_ email: Email, _ expected: String) {
         #expect(email.senderName == expected)
     }
+
+    @Test(arguments: [
+        (Mailbox("INBOX", role: .inbox), "Inbox"),
+        (Mailbox("Projects/Alpha", pathSeparator: "/"), "Alpha"),
+        (Mailbox("AC/DC"), "AC/DC")
+    ]) func displayName(_ mailbox: Mailbox, _ expected: String) {
+        #expect(mailbox.displayName == expected)
+    }
+
+    @Test(arguments: [("  One\r\n\ttwo  ", "One two"), (" \n ", nil), (nil, nil)] as [(String?, String?)])
+    func previewText(_ preview: String?, _ expected: String?) {
+        #expect(Email(preview: preview).previewText == expected)
+    }
 }

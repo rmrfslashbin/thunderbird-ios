@@ -123,6 +123,22 @@ struct EmailTests {
         // Assert
         #expect(actual == expected)
     }
+
+    @Test func jmapEmail_carriesListState() {
+        let keywords: [String: Bool] = ["$seen": true, "$Flagged": true, "$answered": false, "custom": true]
+        let email = Email(JMAP.Email(blobID: "b", threadID: "t", keywords: keywords, size: 1, hasAttachment: true, preview: "Hello", id: "e"))
+        #expect(email.flags == [.seen, .flagged])
+        #expect(email.hasAttachments)
+        #expect(email.preview == "Hello")
+    }
+
+    @Test func imapEmail_carriesListState() {
+        let email = Email(IMAP.Message(flags: [.flagged], hasAttachments: true, preview: "Hello"))
+        #expect(!email.hasFlag(.seen))
+        #expect(email.hasFlag(.flagged))
+        #expect(email.hasAttachments)
+        #expect(email.preview == "Hello")
+    }
 }
 
 private extension IMAP.Message {

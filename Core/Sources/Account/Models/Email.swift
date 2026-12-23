@@ -29,6 +29,10 @@ public struct Email: CustomStringConvertible, Identifiable, Sendable {
     public var body: EmailBody?
     public var flags: Set<Flag>
     public var labels: Set<GmailLabel>
+    /// Whether files are attached, as reported by the server without fetching the body.
+    public let hasAttachments: Bool
+    /// A short plain-text excerpt from the server; `nil` if it doesn't offer one.
+    public let preview: String?
     public let blobID: String?
     public let uid: UID?
     public let mailboxName: String?  // IMAP mailbox the email was fetched from; `uid` is only unique within it
@@ -77,6 +81,8 @@ public struct Email: CustomStringConvertible, Identifiable, Sendable {
         body: EmailBody? = nil,
         flags: Set<Flag> = [],
         labels: Set<GmailLabel> = [],
+        hasAttachments: Bool = false,
+        preview: String? = nil,
         blobID: String? = nil,
         uid: UID? = nil,
         mailboxName: String? = nil,
@@ -98,6 +104,8 @@ public struct Email: CustomStringConvertible, Identifiable, Sendable {
         self.body = body
         self.flags = flags
         self.labels = labels
+        self.hasAttachments = hasAttachments
+        self.preview = preview
         self.blobID = blobID
         self.uid = uid
         self.mailboxName = mailboxName
@@ -157,6 +165,8 @@ extension Email {
             body: try? EmailBody(body: message.body),
             flags: message.flags,
             labels: message.gmailLabels,
+            hasAttachments: message.hasAttachments,
+            preview: message.preview,
             uid: message.uid,
             mailboxName: mailboxName,
             uidValidity: uidValidity,
@@ -182,6 +192,9 @@ extension Email {
             inReplyTo: email.inReplyTo ?? [],
             subject: email.subject,
             body: try? EmailBody(email: email),
+            flags: email.flags,
+            hasAttachments: email.hasAttachment,
+            preview: email.preview,
             blobID: email.blobID,
             id: email.id
         )
@@ -427,4 +440,21 @@ extension Date {
 private extension UInt64 {
     /// The floor value for Gmail message IDs, representing a threshold for valid IDs.
     static let gmailIDFloor: Self = 1_000_000_000_000
+}
+
+private extension JMAP.Email {
+    // The IMAP flags that the keywords stand for: https://www.rfc-editor.org/rfc/rfc8621#section-4.1.1
+    var flags: Set<Flag> {
+        var flags: Set<Flag> = []
+        for keyword in keywords where keyword.value {
+            switch Keyword(rawValue: keyword.key.lowercased()) {
+            case .seen: flags.insert(.seen)
+            case .flagged: flags.insert(.flagged)
+            case .answered: flags.insert(.answered)
+            case .draft: flags.insert(.draft)
+            default: break
+            }
+        }
+        return flags
+    }
 }

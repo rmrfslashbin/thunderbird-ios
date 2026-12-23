@@ -85,6 +85,9 @@
 "mailbox_failed" = "Can't Load Mail";
 "retry_button" = "Try Again";
 "no_subject" = "No subject";
+"unread_label" = "Unread";
+"flagged_label" = "Flagged";
+"attachments_label" = "Has attachments";
 "new_messages_will_appear" = "New messages will appear here as they arrive";
 "add_another_account" = "Add another account";
 "add_account_header" = "Add Account";
