@@ -91,7 +91,7 @@ struct StringTests {
 
     @Test func headerDecoded() throws {
         let subject: String = "=?UTF-8?Q?=F0=9F=91=8D=F0=9F=A4=96_S=C3=A4mpl=C3=A9_=C3=A6m?= =?UTF-8?Q?@il_$\\ubject=F0=9F=93=A6?="
-        #expect(try subject.headerDecoded() == "👍🤖_Sämplé_æm@il_$\\ubject📦")
+        #expect(try subject.headerDecoded() == "👍🤖 Sämplé æm@il $\\ubject📦")
         #expect(try "=?utf-8?B?4p2k77iP4p2k77iP4p2k77iPw6nDhvCfpJYiXOKdpO+4j+KdpO+4jw==?=".headerDecoded() == "❤️❤️❤️éÆ🤖\"\\❤️❤️")
         #expect(try "=?utf-8?Q?=E2=9D=A4=EF=B8=8F=E2=9D=A4=EF=B8=8F=E2=9D=A4=EF=B8=8F=C3=A9=C3=86=F0=9F=A4=96\"\\=E2=9D=A4=EF=B8=8F=E2=9D=A4=EF=B8=8F?=".headerDecoded() == "❤️❤️❤️éÆ🤖\"\\❤️❤️")
         #expect(try "Your app password was used to sign in to a third-party app".headerDecoded() == "Your app password was used to sign in to a third-party app")
@@ -180,9 +180,22 @@ extension StringTests {
         #expect(throws: MIMEError.self) {
             try "=?UTF-8?X?abc?=".headerDecoded()  // Encoding is neither B nor Q
         }
-        #expect(throws: MIMEError.self) {
-            try "=?UTF-8?B?=".headerDecoded()  // No encoded text
-        }
+        #expect(try "=?UTF-8?B?=".headerDecoded() == "=?UTF-8?B?=")  // Not an encoded word
+        #expect(try "=?windows-1252?Q?It=92s?=".headerDecoded() == "It’s")
+    }
+
+    @Test func headerDecodedWithinText() throws {
+        #expect(try "Re: =?utf-8?q?caf=C3=A9_au_lait?= (fwd)".headerDecoded() == "Re: café au lait (fwd)")
+        #expect(try "=?UTF-8?B?w4Q=?=\n =?UTF-8*de?B?w4Q=?=".headerDecoded() == "ÄÄ")
+        #expect(try "=?UTF-8?Q?=C3?= =?UTF-8?Q?=A9?=".headerDecoded() == "é")  // One character split in two
+    }
+
+    @Test func parametersExtended() {
+        #expect("attachment; filename=\"a;b \\\"c\\\".pdf\"".parameters == ["filename": "a;b \"c\".pdf"])
+        #expect("attachment; filename = \"Bob's.txt\"".parameters == ["filename": "Bob's.txt"])
+        #expect("attachment; filename=x.pdf; filename*=UTF-8''Contract%20%E2%80%93%20final.pdf".parameters == ["filename": "Contract – final.pdf"])
+        #expect("attachment; filename*0*=iso-8859-1'fr'r%E9; filename*1=\"sum=1.pdf\"".parameters == ["filename": "résum=1.pdf"])
+        #expect("attachment; filename=\"=?UTF-8?Q?caf=C3=A9.txt?=\"".parameters == ["filename": "café.txt"])
     }
 
     @Test func htmlEntitiesDecodedUnknown() {

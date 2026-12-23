@@ -4,67 +4,182 @@
 
 import Core
 import SwiftUI
-import WebKit
 
-/// A full-screen reader for one email: its HTML body in a `WebView`, reloaded from its account when the view appears.
+/// Reads one email: who it's from, its files, and its text.
+///
+/// The list only fetches headers, so the body is fetched when the view appears. Pictures on the internet stay blocked
+/// until the reader asks for them, because loading them tells the sender that the email was opened.
 struct ReadEmailView: View {
     /// - Parameters:
-    ///   - email: The email to show.
-    ///   - account: The account the email was loaded from, to reload it from; `nil` to skip the reload.
+    ///   - email: The email to show, from the list.
+    ///   - account: The account to fetch the email's body from; `nil` to show only what `email` holds.
     init(_ email: Email, account: Account?) {
         self.email = email
         self.account = account
     }
 
+    @Environment(\.openURL) private var openURL: OpenURLAction
     @State private var email: Email
+    @State private var phase: Phase = .loading
+    @State private var showsRemoteContent: Bool = false
     private let account: Account?
 
-    /// Reload the email from its account, keeping the current copy if the reload fails or there is no account.
-    private func refresh() async {
-        guard let account else { return }
-        email = (try? await account.email(email)) ?? email
+    private enum Phase {
+        case loading, loaded, failed(Error)
+    }
+
+    private func load() async {
+        phase = .loading
+        do {
+            if let account {
+                email = try await account.email(email)
+            }
+            phase = .loaded
+        } catch is CancellationError {
+            // The reader was closed
+        } catch {
+            phase = .failed(AccountError(error) ?? error)
+        }
+    }
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 0.0) {
+            EmailHeaderView(email: email)
+            if case .loaded = phase, let body: EmailBody = email.body {
+                AttachmentsView(attachments: body.files)
+                if !showsRemoteContent, MessageDocument.hasRemoteContent(body) {
+                    HStack {
+                        Label("remote_images_blocked", systemImage: "photo.badge.exclamationmark")
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Button("remote_images_load") {
+                            showsRemoteContent = true
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                    .font(.footnote)
+                    .padding(.horizontal)
+                    .padding(.vertical, 8.0)
+                }
+            }
+            Divider()
+        }
     }
 
     // MARK: View
     var body: some View {
-        WebView(htmlString: email.body?.html() ?? "")
-            .ignoresSafeArea()
-            .task {
-                await refresh()
+        Group {
+            if case .loaded = phase, let document: MessageDocument = email.body.flatMap({ MessageDocument($0, allowsRemoteContent: showsRemoteContent) }) {
+                MessageWebView(document: document, openURL: openURL) { header }
+                    .ignoresSafeArea(edges: .bottom)
+            } else {
+                ScrollView {
+                    header
+                    status
+                }
             }
+        }
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
+        .task {
+            await load()
+        }
+    }
+
+    @ViewBuilder private var status: some View {
+        switch phase {
+        case .loading:
+            ProgressView("email_loading")
+                .padding(.top, 64.0)
+        case .loaded:
+            Text("email_no_text")
+                .foregroundStyle(.secondary)
+                .padding(.top, 64.0)
+        case .failed(let error):
+            ContentUnavailableView {
+                Label("email_failed", systemImage: "exclamationmark.triangle")
+            } description: {
+                Text(verbatim: "\(error)")
+            } actions: {
+                Button("retry_button") {
+                    Task { await load() }
+                }
+                .buttonStyle(.borderedProminent)
+            }
+            .padding(.top, 32.0)
+        }
     }
 }
 
-#if os(macOS)
-/// A web view that renders an HTML string, wrapping `WKWebView` for macOS.
-///
-/// The string reloads whenever the view updates, with no base URL.
-struct WebView: NSViewRepresentable {
-    let htmlString: String
+/// The subject, sender, date and recipients above an email's text.
+struct EmailHeaderView: View {
+    let email: Email
 
-    // MARK: NSViewRepresentable
-    func updateNSView(_ view: WKWebView, context: Context) {
-        view.loadHTMLString(htmlString, baseURL: nil)
+    private var sender: EmailAddress? { (email.from.isEmpty ? email.sender : email.from).flatMap(\.addresses).first }
+
+    // MARK: View
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12.0) {
+            subject
+                .font(.title2.bold())
+                .accessibilityAddTraits(.isHeader)
+            VStack(alignment: .leading, spacing: 2.0) {
+                Text(verbatim: email.senderName)
+                    .font(.headline)
+                if let address: String = sender?.value, address != email.senderName {
+                    Text(verbatim: address)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                recipients("to_header", email.to)
+                recipients("cc_header", email.cc)
+                if let date: Date = email.sent ?? email.received {
+                    Text(date, format: .dateTime.weekday(.wide).day().month(.wide).year().hour().minute())
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .padding(.top, 4.0)
+                }
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)  // Wrap long lines instead of cutting them off
+        .textSelection(.enabled)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding()
     }
 
-    func makeNSView(context: Context) -> WKWebView {
-        WKWebView()
+    private var subject: Text {
+        guard let subject: String = email.subject, !subject.isEmpty else {
+            return Text("no_subject").foregroundStyle(.secondary)
+        }
+        return Text(verbatim: subject)
+    }
+
+    @ViewBuilder private func recipients(_ title: LocalizedStringKey, _ addresses: [EmailAddressProtocol]) -> some View {
+        let names: [String] = addresses.flatMap(\.addresses).map { address in
+            guard let label: String = address.label, !label.isEmpty else { return address.value }
+            return label
+        }
+        if !names.isEmpty {
+            HStack(alignment: .firstTextBaseline, spacing: 4.0) {
+                Text(title)
+                    .foregroundStyle(.secondary)
+                Text(verbatim: names.formatted(.list(type: .and, width: .narrow)))
+            }
+            .font(.subheadline)
+        }
     }
 }
-#elseif os(iOS)
-/// A web view that renders an HTML string, wrapping `WKWebView` for iOS.
-///
-/// The string reloads whenever the view updates, with no base URL.
-struct WebView: UIViewRepresentable {
-    let htmlString: String
 
-    // MARK: UIViewRepresentable
-    func updateUIView(_ view: WKWebView, context: Context) {
-        view.loadHTMLString(htmlString, baseURL: nil)
-    }
-
-    func makeUIView(context: Context) -> WKWebView {
-        WKWebView()
+#Preview("Read Email View") {
+    NavigationStack {
+        ReadEmailView(
+            Email(
+                from: [EmailAddress("ann@example.com", label: "Ann Example")],
+                to: [EmailAddress("bob@example.com")],
+                sent: Date(),
+                subject: "Quarterly plan",
+                body: EmailBody(text: "Hi Bob,\n\nThe plan is at https://example.com.\n\nAnn")
+            ), account: nil)
     }
 }
-#endif

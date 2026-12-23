@@ -83,7 +83,9 @@ struct BodyTests {
 
     // MARK: RawRepresentable
     @Test(arguments: mocks) func rawValue(_ mock: Mock) throws {
-        #expect(try Body(try .mock(mock.uuid)).rawValue.count == mock.bytes)
+        let body: Body = try Body(try .mock(mock.uuid))
+        #expect(body.part.data.count == mock.bytes)  // Every byte after the headers, with `\n` line endings
+        #expect(try Body(body.rawValue).part.data == body.part.data)
     }
 }
 
@@ -110,32 +112,28 @@ typealias Mock = (uuid: String, bytes: Int)
 
 // Short UUID strings correspond to `mime-body`-prefixed `.eml` file in test `Resources`
 private let mocks: [Mock] = [
-    ("2EA571DD", 4822),
-    ("976C6A94", 30905),
-    ("86925F24", 7800),
-    ("7A690F43", 1733),
-    ("60EB5CAE", 6115),
-    ("F02140B7", 89986),
-    ("BFA06D93", 69543),
-    ("89526045", 8795),
-    ("E18BEE81", 21153),
-    ("2874E3C9", 106182),
-    ("1759430F", 20589),
-    ("E1FA0690", 148684),
-    ("CFD4D3A3", 591664)
+    ("2EA571DD", 4689),
+    ("976C6A94", 30778),
+    ("86925F24", 7650),
+    ("7A690F43", 1641),
+    ("60EB5CAE", 5986),
+    ("F02140B7", 89890),
+    ("BFA06D93", 69439),
+    ("89526045", 8679),
+    ("E18BEE81", 21052),
+    ("2874E3C9", 106093),
+    ("1759430F", 20447),
+    ("E1FA0690", 148583),
+    ("CFD4D3A3", 591591)
 ]
 
 extension BodyTests {
-    @Test func partInitRejectsOtherTypes() {
-        #expect(throws: MIMEError.contentTypeNotPossible(.image("png"))) {
-            try Body(part: Part(data: Data(), contentType: .image("png")))
-        }
+    @Test func partInitAcceptsOtherTypes() throws {
+        #expect(try Body(part: Part(data: Data(), contentType: .image("png"))).contentType == .image("png"))
     }
 
-    @Test func dataInitRejectsNonASCII() {
-        #expect(throws: MIMEError.self) {
-            try Body("Content-Type: text/plain\n\nnöt ASCII".data(using: .utf8)!)
-        }
+    @Test func dataInitKeepsNonASCII() throws {
+        #expect(try Body("Content-Type: text/plain\n\nnöt ASCII".data(using: .utf8)!).description.contains("nöt ASCII"))
     }
 
     @Test func rawValueInit() throws {

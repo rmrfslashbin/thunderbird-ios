@@ -23,6 +23,14 @@ public struct EmailBody: CustomStringConvertible, Sendable {
     /// Every ``EmailAttachment`` decoded from `MIME.Body`, including both `ContentDisposition.attached` and `.inline`
     public let attachments: [EmailAttachment]
 
+    /// The attachments to list as files: all of them except the pictures that the HTML shows in place.
+    public var files: [EmailAttachment] {
+        attachments.filter { attachment in
+            guard let _html else { return true }
+            return !attachment.links.contains { _html.contains($0) }
+        }
+    }
+
     /// Plain-text only or alternative message body
     public let text: String?
 
@@ -112,101 +120,29 @@ extension MIME.Part {
     /// - Returns: An array of components representing the MIME part and its nested parts.
     func components(appendedTo components: Components? = nil) throws -> Components {
         var components: Components = components ?? ([], [], [])
-        do {
-            switch contentType {
-            case .multipart:
-                for part in try parts {
-                    components = try part.components(appendedTo: components)
-                }
-            case .text(let subtype, let characterSet):
-                let string: String = try String(
-                    contentTransferEncoding,
-                    data: data,
-                    encoding: characterSet?.encoding ?? .utf8
-                )
-                switch subtype {
-                case .html:
-                    components.html.append(string)
-                case .plain:
-                    fallthrough
-                // All non-HTML email is plain text
-                default:
-                    components.text.append(string)
-                }
-            case .message:
-                // Single `message/rfc822` type identifier exists for type `message`
-                // "No encoding other than 7bit, 8bit, or binary is permitted for messages or parts of type message"
-                // https://www.w3.org/Protocols/rfc1341/7_3_Message.html
-                if let body: Body = try? Body(data) {
-                    // TODO: Handle forwarded/attached message
-                    print(body)
-                } else if let text: String = try? String(contentTransferEncoding, data: data, encoding: .ascii) {
-                    // TODO: Handle inline plain text message
-                    print(text)
-                }
-            default:
-                components.0.append(
-                    EmailAttachment(
-                        data: try data.decoded(from: contentTransferEncoding),
-                        contentType: contentType,
-                        contentDisposition: contentDisposition,
-                        contentID: contentID
-                    ))
+        switch contentType {
+        case .multipart:
+            for part in try parts {
+                components = (try? part.components(appendedTo: components)) ?? components  // Show the parts that can be read
             }
-        } catch {
-            throw error
+        case .text(.html, _) where !isAttached:
+            components.html.append(decodedText)
+        case .text(.plain, _) where !isAttached:
+            components.text.append(decodedText)
+        default:
+            components.0.append(
+                EmailAttachment(
+                    data: decodedData,
+                    contentType: contentType,
+                    contentDisposition: contentDisposition,
+                    contentID: contentID
+                ))
         }
-        // TODO: Encode inline attachments into HTML as base64 strings
         return components
     }
-}
 
-/// Extends `MIME.CharacterSet` to conform to different encoding types.
-extension MIME.CharacterSet {
-    /// Provides the `String.Encoding` corresponding to the MIME character set.
-    var encoding: String.Encoding? {
-        switch self {
-        case .ascii: .ascii
-        case .iso8859: .isoLatin1
-        case .utf8: .utf8
-        default: nil
-        }
-    }
-}
-
-/// Extends `String` to allow decoding from additional MIME types.
-extension String {
-    /// Initializes a new `String` by decoding data using the specified transfer encoding and character encoding.
-    ///
-    /// The initializer attempts to decode the input `data` according to the provided `transferEncoding`.
-    /// If the decoding succeeds, it returns the decoded string.
-    /// Otherwise, it throws an error indicating failure.
-    ///
-    /// - Parameters:
-    ///   - transferEncoding: The transfer encoding used on the data (e.g., base64, quoted-printable).
-    ///   - data: The encoded data to decode.
-    ///   - encoding: The character encoding to use for decoding the data into a string.
-    /// - Throws: An error if the data cannot be decoded using the provided encoding schemes.
-    /// - Returns: A decoded string constructed from the data.
-    init(_ transferEncoding: ContentTransferEncoding?, data: Data, encoding: Encoding = .utf8) throws {
-        switch transferEncoding {
-        case .base64:
-            do {
-                try self.init(base64: data, encoding: encoding)  // Try strict decode first
-            } catch {
-                try self.init(nil, data: data, encoding: encoding)  // Try fuzzy (default) decode
-            }
-        case .quotedPrintable:
-            do {
-                try self.init(quotedPrintable: data, encoding: encoding)  // Try strict decode first
-            } catch {
-                try self.init(nil, data: data, encoding: encoding)  // Try fuzzy (default) decode
-            }
-        default:  // ASCII and unknown content transfer encodings
-            guard let string: Self = Self(data: data, encoding: encoding) else {
-                throw MIMEError.dataNotDecoded(data, encoding: encoding)
-            }
-            self = string
-        }
+    private var isAttached: Bool {
+        guard case .attachment = contentDisposition else { return false }
+        return true
     }
 }

@@ -195,9 +195,7 @@ extension PartTests {
         #expect(part.contentType == .text("plain", .ascii))
         #expect(part.contentTransferEncoding == .ascii)
         #expect(part.contentDisposition == .inline)
-        #expect(throws: MIMEError.self) {
-            try Part("Content-Type: text/plain\n\nnöt ASCII".data(using: .utf8)!)
-        }
+        #expect(try Part("Content-Type: text/plain\n\nnöt ASCII".data(using: .utf8)!).decodedText == "nöt ASCII")
     }
 
     @Test func descriptionInitWithoutBlankLine() {

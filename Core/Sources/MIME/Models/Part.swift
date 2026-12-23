@@ -45,9 +45,6 @@ import Foundation
 ///   and `b`, a space and `<`, or a tab is joined to the line before it (a tab is removed). A part with no Content-Type
 ///   header can't be read, though RFC 2045 says the type then defaults to `text/plain; charset=us-ascii`. A header
 ///   whose value contains `: ` is skipped. `description` and ``rawValue`` crash if the data isn't ASCII.
-// TODO: Unfold only the header lines, keep the content bytes as they are, and default a missing Content-Type to
-// text/plain (#627, #628).
-// TODO: Return an error instead of force unwrapping non-ASCII data in `description`.
 public struct Part: CustomStringConvertible, RawRepresentable, Sendable {
 
     /// Instruct mail client to display decoded body part inline, in message, or link as an attachment. Optionally include file name and other metadata for source file.
@@ -90,15 +87,11 @@ public struct Part: CustomStringConvertible, RawRepresentable, Sendable {
         get throws {
             switch contentType {
             case .multipart(_, let boundary):
-                guard
-                    let parts: [String] = String(data: data, encoding: .ascii)?
-                        .components(separatedBy: "--\(boundary)")
-                        .dropFirst().dropLast(),
-                    !parts.isEmpty
-                else {
+                let parts: [Self] = data.latin1.replacingOccurrences(of: crlf, with: "\n").components(boundary: boundary).compactMap { try? Self(latin1: $0) }
+                guard !parts.isEmpty else {
                     throw MIMEError.dataNotDecoded(data, encoding: .ascii)
                 }
-                return try parts.map { try Self($0.trimmed()) }
+                return parts
             default:
                 throw MIMEError.contentTypeNotMultipart
             }
@@ -133,60 +126,58 @@ public struct Part: CustomStringConvertible, RawRepresentable, Sendable {
     /// - Throws: `MIMEError.dataNotFound` if there is no blank line, or `MIMEError.dataNotDecoded` if there's no
     ///   readable Content-Type header or the content isn't ASCII.
     public init(_ description: String) throws {
-        let description: String =
-            description
-            .replacingOccurrences(of: crlf, with: "\n")
-            .replacingOccurrences(of: "\n b", with: " b")  // Handle soft wrap caused by long data boundary
-            .replacingOccurrences(of: "\n <", with: " <")  // Handle soft wrap caused by long email address label
-            .replacingOccurrences(of: "\n\t", with: "")
-        let components: [String] = description.components(separatedBy: "\n")
-        guard let index: Int = components.firstIndex(of: "") else {
+        try self.init(Data(description.utf8))
+    }
+
+    /// Creates a part from its source: headers, a blank line, then the content.
+    ///
+    /// Only the headers are unfolded and interpreted. The content keeps its bytes, except that line endings become `\n`
+    /// and the blank space around it is removed. A part that doesn't declare a usable content type is plain text, as
+    /// [RFC 2045](https://www.rfc-editor.org/rfc/rfc2045#section-5.2) says.
+    public init(_ description: Data) throws {
+        try self.init(latin1: description.latin1)
+    }
+
+    // ISO 8859-1 maps every byte to one character and back, so the source can be handled as text without losing any
+    private init(latin1 source: String) throws {
+        let source: String = source.replacingOccurrences(of: crlf, with: "\n")
+        let head: Substring
+        let content: Substring
+        if source.hasPrefix("\n") {
+            head = ""
+            content = source.dropFirst()
+        } else if let blank: Range<String.Index> = source.range(of: "\n\n") {
+            head = source[..<blank.lowerBound]
+            content = source[blank.upperBound...]
+        } else {
             throw MIMEError.dataNotFound
         }
-        var contentDisposition: ContentDisposition?
-        var contentTransferEncoding: ContentTransferEncoding?
-        var contentType: ContentType?
-        var contentID: ContentID?
-        for component in components[0..<index] {
-            let header: [String] = component.components(separatedBy: ": ").map { $0.trimmed() }
-            guard header.count == 2 else { continue }
-            switch header[0].lowercased() {  // MIME headers are case-sensitive, but no harm in fuzzy matching
-            case "content-disposition":
-                contentDisposition = ContentDisposition(rawValue: header[1])
-            case "content-transfer-encoding":
-                contentTransferEncoding = ContentTransferEncoding(rawValue: header[1])
-            case "content-type":
-                contentType = ContentType(rawValue: header[1])
-            case "content-id":
-                contentID = ContentID(header[1])
-            default:
-                continue
+        var headers: [String: String] = [:]
+        for line in head.replacing(/\n[ \t]+/, with: " ").components(separatedBy: "\n") {
+            guard let colon: String.Index = line.firstIndex(of: ":") else { continue }
+            let name: String = line[..<colon].lowercased().trimmed()
+            let value: Data = Data(latin1: "\(line[line.index(after: colon)...])".trimmed())
+            headers[name] = headers[name] ?? String(data: value, encoding: .utf8) ?? value.latin1
+        }
+        var contentDisposition: ContentDisposition? = headers["content-disposition"].flatMap { ContentDisposition(rawValue: $0) }
+        let contentID: ContentID? = headers["content-id"].map { ContentID($0) }
+        if contentDisposition?.file?.filename == nil, let name: String = headers["content-type"]?.parameters["name"], !name.isEmpty {
+            // Older senders name the file here only
+            let file: ContentDisposition.File = ContentDisposition.File(filename: name)
+            switch contentDisposition {
+            case .attachment: contentDisposition = .attachment(file)
+            case .inline: contentDisposition = .inline(file)
+            default: contentDisposition = contentID == nil ? .attachment(file) : .inline(file)
             }
         }
-        guard let data: Data = components.dropFirst(index).joined(separator: "\n").trimmed().data(using: .ascii),
-            let contentType
-        else {
-            throw MIMEError.dataNotDecoded(description.data(using: .ascii) ?? Data(), encoding: .ascii)
-        }
+        let contentTransferEncoding: ContentTransferEncoding? = headers["content-transfer-encoding"].flatMap { ContentTransferEncoding(rawValue: $0) }
         self.init(
-            data: data,
+            data: Data(latin1: contentTransferEncoding == .binary ? "\(content)" : "\(content)".trimmed()),
             contentDisposition: contentDisposition,
             contentTransferEncoding: contentTransferEncoding,
             contentID: contentID,
-            contentType: contentType
+            contentType: headers["content-type"].flatMap { ContentType(rawValue: $0) } ?? .text(.plain, .ascii)
         )
-    }
-
-    /// Read headers and decode body from raw ASCII data.
-    ///
-    /// - Parameter description: The part as ASCII bytes.
-    /// - Throws: `MIMEError.dataNotDecoded` if the bytes aren't ASCII, otherwise the errors the `String` initializer
-    ///   throws.
-    public init(_ description: Data) throws {
-        guard let description: String = String(data: description, encoding: .ascii) else {
-            throw MIMEError.dataNotDecoded(description, encoding: .ascii)
-        }
-        try self.init(description)
     }
 
     /// Make a part from its content and headers.
@@ -212,7 +203,7 @@ public struct Part: CustomStringConvertible, RawRepresentable, Sendable {
     }
 
     // MARK: CustomStringConvertible
-    public var description: String { String(data: rawValue, encoding: .ascii)! }
+    public var description: String { String(decoding: rawValue, as: UTF8.self) }
 
     // MARK: RawRepresentable
     /// The part as ASCII data: each header on its own line, a blank line, then the content, with every line ending in
@@ -262,4 +253,98 @@ extension [Part] {
 extension Data {
     /// A carriage return and line feed as bytes.
     static let crlf: Self = String.crlf.data(using: .ascii)!
+}
+
+extension Part {
+    /// The content with its transfer encoding undone. Content that isn't validly encoded is returned as it is.
+    public var decodedData: Data {
+        switch contentTransferEncoding {
+        case .base64: Data(base64Encoded: data, options: .ignoreUnknownCharacters) ?? data
+        case .quotedPrintable: Data(quotedPrintable: data)
+        default: data
+        }
+    }
+
+    /// The content as text. Never fails: mislabeled text is read as UTF-8 or Windows-1252, whichever fits.
+    public var decodedText: String {
+        let data: Data = decodedData
+        let declared: String.Encoding? = contentType.charset.flatMap { String.Encoding(iana: $0.rawValue) }
+        // Mail labeled ISO 8859-1 or ASCII is often Windows-1252, which only adds to them: https://encoding.spec.whatwg.org/#names-and-labels
+        let encodings: [String.Encoding] = declared == .isoLatin1 || declared == .ascii ? [.utf8, .windowsCP1252] : [declared, .utf8, .windowsCP1252].compactMap(\.self)
+        for encoding in encodings {
+            if let text: String = String(data: data, encoding: encoding) { return text }
+        }
+        return data.latin1
+    }
+}
+
+private extension String {
+    // The parts between delimiter lines. A missing closing delimiter, from a message cut short, ends the last part.
+    func components(boundary: Boundary) -> [String] {
+        var parts: [[Substring]] = []
+        for line in split(separator: "\n", omittingEmptySubsequences: false) {
+            if line.hasPrefix("--\(boundary)") {
+                switch line.dropFirst("--\(boundary)".count).trimmingCharacters(in: .whitespaces) {
+                case "":
+                    parts.append([])
+                    continue
+                case "--":
+                    return parts.map { $0.joined(separator: "\n") }
+                default:
+                    break  // Another boundary that starts the same way
+                }
+            }
+            if !parts.isEmpty {
+                parts[parts.count - 1].append(line)
+            }
+        }
+        return parts.map { $0.joined(separator: "\n") }
+    }
+}
+
+extension Data {
+    var latin1: String { String(data: self, encoding: .isoLatin1)! }  // Every byte is a character in ISO 8859-1
+
+    init(latin1 string: String) {
+        self = string.data(using: .isoLatin1) ?? Data(string.utf8)
+    }
+
+    /// Decodes quoted-printable content, leaving anything that isn't a valid escape as it is.
+    init(quotedPrintable data: Data) {
+        let bytes: [UInt8] = [UInt8](data)
+        var result: [UInt8] = []
+        result.reserveCapacity(bytes.count)
+        var index: Int = 0
+        while index < bytes.count {
+            guard bytes[index] == UInt8(ascii: "=") else {
+                result.append(bytes[index])
+                index += 1
+                continue
+            }
+            if index + 2 < bytes.count, let high: Int = Character(UnicodeScalar(bytes[index + 1])).hexDigitValue, let low: Int = Character(UnicodeScalar(bytes[index + 2])).hexDigitValue {
+                result.append(UInt8(high << 4 | low))
+                index += 3
+                continue
+            }
+            // A soft line break: "=", optional blank space, then the end of the line
+            var end: Int = index + 1
+            while end < bytes.count, [0x20, 0x09, 0x0D].contains(bytes[end]) { end += 1 }
+            if end == bytes.count || bytes[end] == 0x0A {
+                index = end + 1
+            } else {
+                result.append(bytes[index])
+                index += 1
+            }
+        }
+        self.init(result)
+    }
+}
+
+extension String.Encoding {
+    /// Looks up a character set by its [IANA name](https://www.iana.org/assignments/character-sets), such as "windows-1252".
+    init?(iana name: String) {
+        let encoding: CFStringEncoding = CFStringConvertIANACharSetNameToEncoding(name.trimmed() as CFString)
+        guard encoding != kCFStringEncodingInvalidId else { return nil }
+        self.init(rawValue: CFStringConvertEncodingToNSStringEncoding(encoding))
+    }
 }
