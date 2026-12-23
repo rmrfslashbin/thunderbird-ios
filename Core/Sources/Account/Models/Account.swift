@@ -304,10 +304,54 @@ extension Account {
     ///   ``AuthorizationProvider/authorization(for:)``.
     func imapAuthentication() async throws -> IMAP.Authentication {
         let authorization: Authorization = try await AuthorizationProvider.shared.authorization(for: self)
+        return try imapAuthentication(authorization)
+    }
+
+    // Some servers know the user by another name than the email address
+    private func imapAuthentication(_ authorization: Authorization) throws -> IMAP.Authentication {
         guard let authentication: IMAP.Authentication = IMAP.Authentication(authorization: authorization) else {
             throw IMAPError.authenticationCredentialNotFound
         }
-        return authentication
+        guard case .plain(_, let password) = authentication, let username: String = server(.imap)?.username, !username.isEmpty else {
+            return authentication
+        }
+        return .plain(username, password: password)
+    }
+
+    /// Signs in to the account's incoming server and out again, to check the settings before they're saved.
+    ///
+    /// - Parameter authorization: The credential to try; `nil` for the stored one.
+    /// - Throws: ``IMAPError`` or ``JMAPError`` saying what went wrong.
+    public func verify(_ authorization: Authorization? = nil) async throws {
+        switch emailProtocol {
+        case .imap:
+            guard let server: Server = server(.imap) else {
+                throw IMAPError.serverProtocolMismatch
+            }
+            let client: IMAPClient = IMAPClient(try IMAP.Server(server, authorization: .none))
+            try await client.connect()
+            defer { try? client.disconnect() }
+            if let authorization {
+                try await client.authenticate(try imapAuthentication(authorization))
+            } else {
+                try await client.authenticate(with: imapAuthentication, invalidate: invalidate)
+            }
+            try? await client.logout()
+        case .jmap:
+            guard let server: Server = server(.jmap) else {
+                throw JMAPError.serverProtocolMismatch
+            }
+            let client: JMAPClient = try await .session(try JMAP.Server(server, authorization: authorization ?? self.authorization))
+            guard client.session != nil else {
+                throw JMAPError.sessionNotFound
+            }
+        }
+    }
+
+    /// Closes the account's connection, so that the next request connects with the current settings and credential.
+    func disconnect() {
+        try? (Self.clients[id] as? IMAPClient)?.disconnect()
+        Self.clients[id] = nil
     }
 
     /// Tell ``AuthorizationProvider`` that a server rejected this credential's OAuth token, so the next sign-in

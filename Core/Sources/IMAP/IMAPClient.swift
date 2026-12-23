@@ -39,11 +39,25 @@ public class IMAPClient {
             throw IMAPError.alreadyConnected
         }
         do {
-            self.channel =
-                try await ClientBootstrap
-                .bootstrap(server: server, logger: logger, group: group)
-                .connect(host: server.hostname, port: server.port)
-                .get()
+            let ready: EventLoopPromise<Void> = group.next().makePromise(of: Void.self)
+            let channel: Channel
+            do {
+                channel =
+                    try await ClientBootstrap
+                    .bootstrap(server: server, ready: ready, group: group)
+                    .connect(host: server.hostname, port: server.port)
+                    .get()
+            } catch {
+                ready.fail(error)
+                throw error
+            }
+            self.channel = channel
+            // Without this limit, connecting to a port that expects another kind of security would wait forever
+            let timeout: Scheduled = group.next().scheduleTask(in: .seconds(.secureTimeout)) {
+                ready.fail(IMAPError.timedOut(seconds: .secureTimeout))
+            }
+            defer { timeout.cancel() }
+            try await ready.futureResult.get()
             logger?.info("Connected to \(self.server)")
             try await refreshCapabilities()
         } catch {
@@ -496,22 +510,24 @@ extension Character {
 private extension ClientBootstrap {
     static func bootstrap(
         server: Server,
-        logger: Logger? = nil,
+        ready: EventLoopPromise<Void>,
         group: EventLoopGroup
     ) -> Self {
         Self(group: group).channelInitializer { channel in
             channel.eventLoop.makeCompletedFuture {
+                let hostname: String = server.hostname
                 var handlers: [ChannelHandler] = [
                     // LoggingHandler(logger), // Enable byte-level logging
+                    ConnectionSecurityHandler(server.connectionSecurity, promise: ready) { try TLSClientHandler(serverHostname: hostname) },
                     IMAPClientHandler(parserOptions: .max)
                 ]
                 // TLS is a handler like any other, and it has to come first so that it wraps everything the IMAP
                 // handler reads and writes. Only add it when the server expects TLS: with `.none` the server speaks
                 // plain text from the first byte, so a TLS handshake would get no answer and the connection would
-                // never reach CAPABILITY. `.startTLS` gets the handler too, because STARTTLS isn't implemented here
-                // yet and those servers are connected to with TLS from the start.
-                if server.connectionSecurity != .none {
-                    handlers.insert(try TLSClientHandler(serverHostname: server.hostname), at: 0)
+                // never reach CAPABILITY. With `.startTLS` the server starts in plain text too, and
+                // `ConnectionSecurityHandler` adds the TLS handler once the server agrees.
+                if server.connectionSecurity == .tls {
+                    handlers.insert(try TLSClientHandler(serverHostname: hostname), at: 0)
                 }
                 try channel.pipeline.syncOperations.addHandlers(handlers)
             }
@@ -524,7 +540,9 @@ private extension NIOSSLContext {
 }
 
 private func TLSClientHandler(serverHostname: String? = nil) throws -> NIOSSLClientHandler {
-    try NIOSSLClientHandler(context: .ssl, serverHostname: serverHostname)
+    // An IP address can't be sent as a server name; without one, the certificate is checked against the address itself
+    let isIPAddress: Bool = serverHostname.map { (try? SocketAddress(ipAddress: $0, port: 0)) != nil } ?? false
+    return try NIOSSLClientHandler(context: .ssl, serverHostname: isIPAddress ? nil : serverHostname)
 }
 
 private extension ResponseParser.Options {

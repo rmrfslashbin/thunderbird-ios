@@ -19,7 +19,7 @@ struct ContentView: View {
             }
         }
         .sheet(isPresented: $isPresented) {
-            AccountView(isPresented: $isPresented)
+            AccountView()
                 .presentationDragIndicator(.visible)
         }
         .task {

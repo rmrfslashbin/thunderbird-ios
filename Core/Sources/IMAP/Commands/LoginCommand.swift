@@ -12,11 +12,20 @@ struct LoginCommand: IMAPCommand {
 
     // MARK: IMAPCommand
     typealias Result = [Capability]
-    typealias Handler = CapabilityHandler
+    typealias Handler = LoginHandler
 
     var name: String { "login \"\(username)\"" }
 
     func tagged(_ tag: String) -> NIOIMAPCore.TaggedCommand {
         TaggedCommand(tag: Command.Tag(stringLiteral: tag), command: .login(username: username, password: password))
+    }
+}
+
+/// Reports a refused `LOGIN` as a rejected credential, so that it can be told apart from other failures.
+final class LoginHandler: CapabilityHandler, @unchecked Sendable {
+
+    // MARK: CapabilityHandler
+    override func refusal(_ text: ResponseText) -> IMAPError {
+        .signInRefused(text)
     }
 }

@@ -49,6 +49,7 @@ public final class AccountManager {
                 accounts.append(account)  // Append to end of array
             }
             allAccounts = accounts
+            account.disconnect()  // It may be using the previous settings
             try FileManager.default.write(accounts, to: .accounts)
             allAccounts = try FileManager.default.readAccounts(from: .accounts)
         } catch {
@@ -76,6 +77,7 @@ public final class AccountManager {
     public func delete(_ account: Account) {
         error = nil
         do {
+            account.disconnect()
             account.deleteAuthorization()
             let updatedAccounts = allAccounts.filter { $0.id != account.id }
             try FileManager.default.write(updatedAccounts, to: .accounts)

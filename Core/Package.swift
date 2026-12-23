@@ -115,6 +115,7 @@ let package: Package = Package(
             name: "IMAP",
             dependencies: [
                 .product(name: "NIOIMAP", package: "swift-nio-imap"),
+                .product(name: "NIOTLS", package: "swift-nio"),
                 .product(name: "NIOSSL", package: "swift-nio-ssl"),
                 "EmailAddress",
                 "MIME"

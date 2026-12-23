@@ -19,6 +19,7 @@ struct App: SwiftUI.App {
     var body: some Scene {
         WindowGroup {
             ContentView()
+                .error()
                 .environment(accountManager)
                 .environment(mailboxManager)
                 .environment(featureFlags)

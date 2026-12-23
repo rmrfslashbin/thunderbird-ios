@@ -2,125 +2,104 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
-import BoltUI
 import Core
 import SwiftUI
 
-/// Screens the account setup flow can push onto its navigation stack.
-enum AccountDestination: String, CaseIterable, CustomStringConvertible {
-    /// `add` enters an email address, `auto` reviews autoconfigured settings, and `edit` sets up servers by hand.
-    case add, auto, edit
-
-    // MARK: CustomStringConvertible
-    var description: String { rawValue }
-}
-
-/// Root of the account setup flow, presented as a sheet to add a new account or edit an existing one.
+/// Adds an account, or edits one, in a sheet.
 ///
-/// New accounts (with no servers yet) start at ``AccountAddView`` and continue to ``AccountAutoView`` or ``AccountEditView``. Accounts that already have servers open directly in ``AccountEditView``.
+/// A new account starts with the email address. If the provider's settings can be found, only the password or a sign-in at
+/// the provider is left; otherwise ``ServerSettingsView`` asks for the servers. The account is saved once signing in works.
 struct AccountView: View {
-    /// Start adding an account for an email address.
-    ///
-    /// - Parameter emailAddress: Address to prefill in ``AccountAddView``.
-    init(_ emailAddress: EmailAddress) {
-        self.init(Account(emailAddress))
+    /// - Parameter account: The account to edit; `nil` to add one.
+    init(_ account: Account? = nil) {
+        original = account
+        _account = State(initialValue: account ?? Account())
+        _password = State(initialValue: account?.storedPassword ?? "")
     }
 
-    /// Add a new account, or edit an existing one.
-    ///
-    /// - Parameters:
-    ///   - account: Account to edit. When `nil`, or when the account has no servers, the flow starts at ``AccountAddView``.
-    ///   - isPresented: Binding to the presenting sheet; set to `false` when the account is saved.
-    init(_ account: Account? = nil, isPresented: Binding<Bool> = .constant(false)) {
-        _isPresented = isPresented
-        let account: Account = account ?? Account()
-        self.account = account
-        destination = account.servers.isEmpty ? .add : .edit
+    /// The screens after the email address.
+    enum Step: Hashable {
+        case signIn
+        case servers(isNotFound: Bool)
     }
 
     @Environment(AccountManager.self) private var accountManager: AccountManager
-    @Binding private var isPresented: Bool
+    @Environment(\.dismiss) private var dismiss: DismissAction
     @State private var account: Account
-    @State private var path: NavigationPath = NavigationPath()
-    private let destination: AccountDestination
+    @State private var password: String
+    @State private var path: [Step] = []
+    private let original: Account?
+
+    private func signIn() async throws {
+        let authorization: Authorization? = account.authenticationType == .password ? .basic(user: account.emailAddress?.value ?? "", password: password) : nil
+        try await account.verify(authorization)
+        try Task.checkCancellation()  // Closed while signing in; don't add the account after all
+        if let authorization {
+            account.authorization = authorization
+        }
+        if let original, original.emailAddress?.value != account.emailAddress?.value {
+            original.deleteAuthorization()  // Stored by address, so nothing would use it again
+        }
+        accountManager.set(account)
+        if let error: AccountError = accountManager.error {
+            accountManager.error = nil
+            throw error
+        }
+        dismiss()
+    }
 
     // MARK: View
     var body: some View {
         NavigationStack(path: $path) {
-            ZStack {
-                switch destination {
-                case .edit:
-                    AccountEditView($account, isPresented: $isPresented)
-                default:
-                    AccountAddView($account, path: $path, autofocus: true)
-                        .navigationDestination(for: AccountDestination.self) { destination in
-                            switch destination {
-                            case .auto: AccountAutoView($account, path: $path, isPresented: $isPresented)
-                            default: AccountEditView($account, isPresented: $isPresented)
-                            }
-                        }
+            Group {
+                if original == nil {
+                    AccountAddView($account, path: $path)
+                } else {
+                    ServerSettingsView($account, password: $password, signIn: signIn)
                 }
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    CloseButton("close_button")
+                    Button("cancel_button", role: .cancel) { dismiss() }
                 }
             }
+            .navigationDestination(for: Step.self) { step in
+                switch step {
+                case .signIn: AccountSignInView($account, password: $password, path: $path, signIn: signIn)
+                case .servers(let isNotFound): ServerSettingsView($account, password: $password, isNotFound: isNotFound, signIn: signIn)
+                }
+            }
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
         }
     }
 }
 
 #Preview("Account View") {
-    @Previewable @State var accountManager: AccountManager = AccountManager()
-
-    AccountView("Pat Example <example@thunderbird.net>")
-        .environment(accountManager)
+    AccountView()
+        .environment(AccountManager())
 }
 
-/// Save button for the account setup screens.
-struct AccountSaveButton: View {
-    /// - Parameter action: Called when the button is tapped.
-    init(action: @escaping () -> Void) {
-        self.action = action
+extension Account {
+    /// The stored password, or an empty string if there is none.
+    var storedPassword: String {
+        guard case .basic(_, let password) = authorization else { return "" }
+        return password
     }
 
-    private let action: () -> Void
-
-    // MARK: View
-    var body: some View {
-        Button(action: action) {
-            Label("save_button", systemImage: "checkmark")
+    /// Whether everything that signing in needs has been filled in.
+    func isComplete(password: String) -> Bool {
+        guard let incomingServer, emailAddress?.value.isEmailAddress == true, incomingServer.isComplete else { return false }
+        guard outgoingServer?.hostname.isEmpty != false || outgoingServer?.isComplete == true else { return false }
+        switch authenticationType {
+        case .password: return !password.isEmpty
+        case .oauth2: return authorization.refreshToken != nil
+        case .none: return false
         }
     }
 }
 
-#Preview("Account Save Button") {
-    AccountSaveButton {
-        print("Save")
-    }
-    .padding()
-}
-
-/// Button that starts a connection test for the account being set up.
-struct AccountTestButton: View {
-    /// - Parameter action: Called when the button is tapped.
-    init(action: @escaping () -> Void) {
-        self.action = action
-    }
-
-    private let action: () -> Void
-
-    // MARK: View
-    var body: some View {
-        Button(action: action) {
-            Label("test_button", systemImage: "stethoscope")
-        }
-    }
-}
-
-#Preview("Account Test Button") {
-    AccountTestButton {
-        print("Test")
-    }
-    .padding()
+extension Server {
+    var isComplete: Bool { !hostname.isEmpty && (1...65535).contains(port) }
 }

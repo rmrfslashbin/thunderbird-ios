@@ -3,7 +3,10 @@
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
 import MIME
+import NIOCore
 import NIOIMAPCore
+import NIOPosix
+import NIOSSL
 
 /// ``IMAPClient`` throws `IMAPError`.
 public enum IMAPError: Error, CustomStringConvertible, Equatable {
@@ -23,35 +26,51 @@ public enum IMAPError: Error, CustomStringConvertible, Equatable {
     ///     sent something that isn't an OAuth error result. `PLAIN` never has one.
     case authenticationFailed(_ description: String, failure: AuthenticationFailure? = nil)
 
+    /// No connection to the server could be made: the name wasn't found, or nothing answered at that address.
+    case cannotConnect(host: String)
     case capabilityNotSupported(_ description: String)
     case commandFailed(_ description: String)
     case commandNotSupported(_ description: String)
     case notConnected
     case serverDisconnected
+    /// The server can't sign anyone in right now, whatever the credential (`[UNAVAILABLE]`, RFC 5530, section 3).
+    case serverUnavailable(_ description: String)
     case timedOut(seconds: Int64)
     case underlying(_ error: Error)  // Wrap NIO errors
+    /// TLS couldn't be set up, for example because the server's certificate isn't trusted or doesn't match its name.
+    case untrustedConnection(_ description: String)
     case unexpectedResponse(_ description: String)
 
     init(_ error: Error) {
-        self = error as? Self ?? .underlying(error)
+        switch error {
+        case let error as Self: self = error
+        case let error as NIOConnectionError: self = .cannotConnect(host: error.host)
+        case is NIOSSLError, is BoringSSLError, is NIOSSLExtraError: self = .untrustedConnection("\(error)")
+        case is ChannelError: self = .serverDisconnected
+        default: self = .underlying(error)
+        }
     }
 
     /// Map the error that ended a command to the error ``IMAPClient`` throws for it.
     ///
-    /// Almost every failure is flattened into ``commandFailed(_:)`` naming the command, because callers act on
-    /// "this command didn't work" and not on the transport detail behind it. The exception is
-    /// ``authenticationFailed(_:failure:)``, which passes through untouched: flattening it would hide the one
-    /// fact the account layer needs in order to refresh an expired token instead of retrying or giving up.
+    /// Most failures are flattened into ``commandFailed(_:)`` naming the command, because callers act on "this command
+    /// didn't work". Failures that someone can do something about pass through: a refused sign-in, which the account
+    /// layer needs to know about to refresh an expired token, and a connection that was lost, timed out or isn't secure.
     ///
     /// - Parameters:
     ///   - error: The error the command's promise failed with, or the error thrown while writing the command.
     ///   - command: The command that was being executed.
     init(_ error: Error, executing command: any IMAPCommand) {
-        if let error: Self = error as? Self, case .authenticationFailed = error {
-            self = error
-        } else {
-            self = .commandFailed(command.description)
+        let error: Self = Self(error)
+        switch error {
+        case .authenticationFailed, .notConnected, .serverDisconnected, .serverUnavailable, .timedOut, .untrustedConnection: self = error
+        default: self = .commandFailed(command.description)
         }
+    }
+
+    /// The error for a sign-in that the server answered with `NO`.
+    static func signInRefused(_ text: ResponseText, failure: AuthenticationFailure? = nil) -> Self {
+        text.code == .unavailable ? .serverUnavailable(text.text) : .authenticationFailed(text.text, failure: failure)
     }
 
     /// Whether the server rejected the credential (``authenticationFailed(_:failure:)``), as opposed to the sign-in
@@ -104,12 +123,15 @@ public enum IMAPError: Error, CustomStringConvertible, Equatable {
         case .authenticationFailed(let description, let failure):
             // Lead with the server's own words; append the decoded error result when there is one
             "Authentication failed: \(description)" + (failure.map { " (\($0))" } ?? "")
+        case .cannotConnect(let host): "Cannot connect to \(host)"
         case .capabilityNotSupported(let description), .commandNotSupported(let description): "\(description.capitalized(.sentence)) not supported"
         case .commandFailed(let description): "\(description.capitalized(.sentence))"
         case .notConnected: "Not connected"
         case .serverDisconnected: "Server disconnected"
+        case .serverUnavailable(let description): "Server unavailable: \(description)"
         case .timedOut(let seconds): "Timed out after \(seconds) \(seconds == 1 ? "second" : "seconds")"
         case .underlying(let error): "Underlying error: \(error.localizedDescription)"
+        case .untrustedConnection(let description): "Untrusted connection: \(description)"
         case .unexpectedResponse(let description): "Unexpected response: \(description)"
         }
     }

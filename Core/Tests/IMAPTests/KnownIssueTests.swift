@@ -30,9 +30,7 @@ struct KnownIssueTests {
         let actual = (try? outcome?.get())?.contains(.idle)
 
         // Assert
-        withKnownIssue("Tracked in #662") {
-            #expect(actual == true)
-        }
+        #expect(actual == true)
     }
 
     //Expect: Not report a rejected credential.
@@ -51,9 +49,7 @@ struct KnownIssueTests {
         }
 
         // Assert
-        withKnownIssue("Tracked in #665") {
-            #expect(actual == false)
-        }
+        #expect(actual == false)
     }
 
     // Write `command` with tag A01, deliver one line from the server, and return how the command ended
