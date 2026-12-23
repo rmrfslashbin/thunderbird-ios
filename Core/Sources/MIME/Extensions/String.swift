@@ -115,27 +115,34 @@ extension String {
 
     /// Break email header value string into parameter keys and values.
     ///
-    /// The text is split at every `;`, and each piece with an `=` becomes a parameter. Keys are lowercased and trimmed.
-    /// Values keep their case, and every `"` and `'` is removed from them.
+    /// Keys are lowercased and trimmed; values keep their case. Quoted values may contain `;` and escaped characters, and
+    /// long or non-ASCII values are put together as [RFC 2231](https://www.rfc-editor.org/rfc/rfc2231) describes.
     ///
     /// - Returns: The parameters by name. Pieces with no `=`, such as the leading `text/plain`, are skipped.
-    /// - Important: This isn't a full parameter parser. A `;` inside a quoted value ends the value there
-    ///   (`filename="a;b.pdf"` gives `a`), an apostrophe in a value is removed (`Bob's` gives `Bobs`, which would also
-    ///   change a multipart boundary containing one), and spaces around `=` leave the `=` in the value
-    ///   (`filename = x.txt` gives `= x.txt`).
-    // TODO: Parse quoted strings and escapes (RFC 2045), allow spaces around `=`, and support RFC 2231 extended
-    // values (#629). See https://www.rfc-editor.org/rfc/rfc2045 and https://www.rfc-editor.org/rfc/rfc2231.
     public var parameters: [Self: Self] {
-        var parameters: [Self: Self] = [:]
-        for parameter in components(separatedBy: ";") {
-            guard let index: String.Index = parameter.firstIndex(of: "=") else {
-                continue
+        var values: [Self: [(index: Int, value: Self, isEncoded: Bool)]] = [:]
+        for parameter in quotedComponents(separatedBy: ";") {
+            guard let equals: Index = parameter.firstIndex(of: "=") else { continue }
+            var name: Self = parameter[..<equals].lowercased().trimmed()
+            let value: Self = "\(parameter[parameter.index(after: equals)...])".trimmed().unquoted
+            let isEncoded: Bool = name.hasSuffix("*")
+            if isEncoded { name.removeLast() }
+            var index: Int = -1  // A plain parameter; numbered ones are pieces of a long value
+            if let star: Index = name.lastIndex(of: "*"), let number: Int = Int(name[name.index(after: star)...]) {
+                index = number
+                name = "\(name[..<star])"
             }
-            let key: String = "\(parameter.prefix(upTo: index))".lowercased().trimmed()
-            let value: String = "\(parameter.trimmed().dropFirst(key.count + 1))".removing(.quotes).trimmed()
-            parameters[key] = value
+            values[name, default: []].append((index, value, isEncoded))
         }
-        return parameters
+        return values.mapValues { pieces in
+            if let encoded: Self = pieces.last(where: { $0.index < 0 && $0.isEncoded })?.value {
+                return Self(extendedValue: [(encoded, true)])
+            }
+            let numbered: [(Self, Bool)] = pieces.filter { $0.index >= 0 }.sorted { $0.index < $1.index }.map { ($0.value, $0.isEncoded) }
+            guard numbered.isEmpty else { return Self(extendedValue: numbered) }
+            let plain: Self = pieces.last?.value ?? ""
+            return (try? plain.headerDecoded()) ?? plain  // Not allowed in parameters, but common
+        }
     }
 
     /// Decode any [RFC 2047](https://www.rfc-editor.org/rfc/rfc2047)-encoded email header string
@@ -148,38 +155,47 @@ extension String {
     /// - Important: Encoded words mixed with other text aren't decoded: `=?UTF-8?Q?Jos=C3=A9?= <jose@example.com>` and
     ///   `Re: =?UTF-8?B?w6l0w6k=?=` come back unchanged. In `Q` words, `_` should mean a space but stays an underscore
     ///   (`Hello_World`). Common charsets such as `windows-1252` throw.
-    // TODO: Find encoded words inside any header text (RFC 2047 section 6), turn `_` into a space in `Q` words, and
-    // support more charsets (#630). See https://www.rfc-editor.org/rfc/rfc2047#section-6.
     public func headerDecoded() throws -> Self {
-
-        // Because encoding creates significantly longer strings, headers can be encoded in multiple segments
-        // Allows selecting the shortest encoding method for arbitrary chunks
-        let segments: [Self] = trimmed().components(separatedBy: "?= =?")
-        if segments.count > 1 {
-            let segments: [Self] = try segments.map {
-                try "\(!$0.hasPrefix("=?") ? "=?" : "")\($0)\(!$0.hasSuffix("?=") ? "?=" : "")".headerDecoded()
+        let word: Regex<(Substring, Substring, Substring, Substring)> = /=\?([^?\s]+)\?([^?\s]*)\?([^?]*)\?=/
+        var result: Self = ""
+        var position: Index = startIndex
+        var pending: (charset: Self, data: Data)?  // A character may be split between words, so join their bytes first
+        func flush() throws {
+            guard let (charset, data): (Self, Data) = pending else { return }
+            guard let string: Self = Self(data: data, encoding: try Encoding(charset)) else {
+                throw MIMEError.headerNotDecoded(self)
             }
-            return segments.joined(separator: "")
+            result.append(string)
+            pending = nil
         }
-        var string: Self = trimmed()
-        guard string.hasPrefix("=?"), string.hasSuffix("?=") else {
-            return self  // String not header-encoded; skip decoding
+        for match in matches(of: word) {
+            let gap: Substring = self[position..<match.range.lowerBound]
+            if pending == nil || !gap.allSatisfy(\.isWhitespace) {  // Space between two encoded words isn't part of the text
+                try flush()
+                result.append(contentsOf: gap)
+            }
+            let charset: Self = "\(match.1.prefix { $0 != "*" })".uppercased()  // A language may follow the "*"
+            let data: Data
+            switch try ContentTransferEncoding("\(match.2)") {
+            case .base64:
+                guard let decoded: Data = Data(base64Encoded: "\(match.3)", options: .ignoreUnknownCharacters) else {
+                    throw MIMEError.headerNotDecoded(self)
+                }
+                data = decoded
+            default:
+                data = Data(quotedPrintable: Data(match.3.replacing("_", with: "=20").utf8))
+            }
+            if pending?.charset == charset {
+                pending?.data.append(data)
+            } else {
+                try flush()
+                pending = (charset, data)
+            }
+            position = match.range.upperBound
         }
-        let components: [Self] = Array(string.components(separatedBy: "?").dropLast().dropFirst())
-        guard components.count > 2 else {
-            throw MIMEError.headerNotDecoded(string)
-        }
-        let encoding: Encoding = try Encoding(components[0])
-        let contentTransferEncoding: ContentTransferEncoding = try ContentTransferEncoding(components[1])
-        string = components.dropFirst(2).joined(separator: "?")
-        switch contentTransferEncoding {
-        case .base64:
-            return try Self(base64: string, encoding: encoding)
-        case .quotedPrintable:
-            return try Self(quotedPrintable: string, encoding: encoding)
-        default:
-            throw MIMEError.headerNotDecoded(string)
-        }
+        try flush()
+        result.append(contentsOf: self[position...])
+        return result
     }
 
     /// Encode any string as a UTF-8, base64 email header.
@@ -383,20 +399,57 @@ extension String.Encoding {
     ///
     /// - Parameter string: `US-ASCII`, `ISO-8859-1`, `ISO-8859-2` or `UTF-8`, without regard to case.
     /// - Throws: `MIMEError.headerNotDecoded` for any other charset.
-    // TODO: Use `String.Encoding.init(ianaName:)` instead, once available in 26.4 SDK
-    // https://developer.apple.com/documentation/swift/string/encoding/init(iananame:)
     init(_ string: String) throws {
-        switch string.trimmed().uppercased() {
-        case "US-ASCII":
-            self = .ascii
-        case "ISO-8859-1":
-            self = .isoLatin1
-        case "ISO-8859-2":
-            self = .isoLatin2
-        case "UTF-8":
-            self = .utf8
-        default:
+        guard let encoding: Self = Self(iana: string) else {
             throw MIMEError.headerNotDecoded(string)
         }
+        self = encoding
+    }
+}
+
+private extension String {
+    // Splits on a separator, except inside quotation marks
+    func quotedComponents(separatedBy separator: Character) -> [String] {
+        var components: [String] = [""]
+        var isQuoted: Bool = false
+        var isEscaped: Bool = false
+        for character in self {
+            if character == separator, !isQuoted {
+                components.append("")
+                continue
+            }
+            if character == "\"", !isEscaped { isQuoted.toggle() }
+            isEscaped = character == "\\" && isQuoted && !isEscaped
+            components[components.count - 1].append(character)
+        }
+        return components
+    }
+
+    // The value without its quotation marks and the backslashes that protect characters inside them
+    var unquoted: String {
+        guard count > 1, hasPrefix("\""), hasSuffix("\"") else {
+            return count > 1 && hasPrefix("'") && hasSuffix("'") ? "\(dropFirst().dropLast())" : self
+        }
+        return "\(dropFirst().dropLast())".replacing(/\\(.)/) { "\($0.1)" }
+    }
+
+    // Joins and decodes an extended value, such as `UTF-8''na%C3%AFve.txt`: https://www.rfc-editor.org/rfc/rfc2231
+    init(extendedValue pieces: [(value: String, isEncoded: Bool)]) {
+        var charset: String = "UTF-8"
+        var data: Data = Data()
+        for (index, piece) in pieces.enumerated() {
+            var value: Substring = piece.value[...]
+            guard piece.isEncoded else {
+                data.append(Data(value.utf8))
+                continue
+            }
+            let fields: [Substring] = value.split(separator: "'", maxSplits: 2, omittingEmptySubsequences: false)
+            if index == 0, fields.count == 3 {
+                charset = "\(fields[0])"
+                value = fields[2]
+            }
+            data.append(Data(quotedPrintable: Data(value.replacing("=", with: "=3D").replacing("%", with: "=").utf8)))
+        }
+        self = String.Encoding(iana: charset).flatMap { String(data: data, encoding: $0) } ?? String(decoding: data, as: UTF8.self)
     }
 }

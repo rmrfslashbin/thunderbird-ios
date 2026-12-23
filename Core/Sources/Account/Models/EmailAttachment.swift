@@ -39,18 +39,13 @@ public struct EmailAttachment: Sendable {
     /// Convenience links derived from the content ID and disposition.
     ///
     /// - Returns: An array of string URLs including CID and disposition URLs when available.
+    /// The file's name, if the sender gave one.
+    public var filename: String? { contentDisposition.file?.filename }
+
+    // How HTML refers to the attachment to show it in place: https://www.rfc-editor.org/rfc/rfc2392
     var links: [String] {
-        var links: [String] = []
-        if let contentID {
-            links.append(contentID.description)
-            if let url: URL = try? URL(contentID: contentID) {
-                links.append(url.absoluteString)
-            }
-        }
-        if let url: URL = try? URL(contentDisposition: contentDisposition) {
-            links.append(url.absoluteString)
-        }
-        return links
+        guard let contentID, let link: String = try? URL(contentID: contentID).absoluteString else { return [] }
+        return [link, link.replacingOccurrences(of: "@", with: "%40")]
     }
 }
 

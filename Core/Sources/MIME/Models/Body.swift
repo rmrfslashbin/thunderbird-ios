@@ -37,12 +37,7 @@ public struct Body: CustomStringConvertible, RawRepresentable, Sendable {
     /// - Parameter part: The part to use as the body.
     /// - Throws: `MIMEError.contentTypeNotPossible` if the part's content type isn't text or multipart.
     public init(part: Part) throws {
-        switch part.contentType {
-        case .multipart, .text:
-            self.part = part
-        default:
-            throw MIMEError.contentTypeNotPossible(part.contentType)
-        }
+        self.part = part  // A message can be a lone file, such as a scan sent as `application/pdf`
     }
 
     /// Read headers and decode body from raw ASCII blob.
@@ -60,14 +55,11 @@ public struct Body: CustomStringConvertible, RawRepresentable, Sendable {
     /// - Throws: `MIMEError.dataNotDecoded` if the data isn't ASCII, otherwise the errors the `String` initializer
     ///   throws.
     public init(_ description: Data) throws {
-        guard let description: String = String(data: description, encoding: .ascii) else {
-            throw MIMEError.dataNotDecoded(description, encoding: .ascii)
-        }
-        try self.init(description)
+        try self.init(part: try Part(description))
     }
 
     // MARK: CustomStringConvertible
-    public var description: String { String(data: rawValue, encoding: .ascii)! }
+    public var description: String { String(decoding: rawValue, as: UTF8.self) }
 
     // MARK: RawRepresentable
     /// The body as ASCII data: each header on its own line, a blank line, then the part's data, with every line ending
@@ -98,6 +90,5 @@ extension Body {
     ///
     /// - Important: This is also `true` when the part's data isn't ASCII, because data that can't be read counts as
     ///   empty.
-    // TODO: Check `part.data.isEmpty` instead, so a non-ASCII body doesn't report as empty.
-    public var isEmpty: Bool { (String(data: part.data, encoding: .ascii) ?? "").isEmpty }
+    public var isEmpty: Bool { part.data.isEmpty }
 }

@@ -14,8 +14,6 @@ import Foundation
 ///   value (`Bob's report.pdf` becomes `Bobs report.pdf`), a `;` inside a quoted file name cuts the name short, spaces
 ///   around `=` break the value, and [RFC 2231](https://www.rfc-editor.org/rfc/rfc2231) extended names
 ///   (`filename*=UTF-8''...`) are ignored, so a non-ASCII file name is lost.
-// TODO: Parse parameters as quoted strings (RFC 2045 and RFC 2231) instead of removing quotes and splitting on
-// `;` (#629). See https://www.rfc-editor.org/rfc/rfc2045 and https://www.rfc-editor.org/rfc/rfc2231.
 public enum ContentDisposition: CustomStringConvertible, Equatable, RawRepresentable, Sendable {
     /// Metadata about the file a part came from: its name, dates and size.
     public struct File: CustomStringConvertible, RawRepresentable, Sendable {
@@ -64,7 +62,7 @@ public enum ContentDisposition: CustomStringConvertible, Equatable, RawRepresent
             readDate: Date? = nil,
             size: Int? = nil
         ) {
-            self.filename = !(filename?.ascii ?? "").isEmpty ? filename : nil  // Prevent empty name
+            self.filename = !(filename ?? "").isEmpty ? filename : nil  // Prevent empty name
             self.creationDate = creationDate
             self.modificationDate = modificationDate
             self.readDate = readDate
@@ -81,7 +79,11 @@ public enum ContentDisposition: CustomStringConvertible, Equatable, RawRepresent
             lazy var formatter: RFC822DateFormatter = RFC822DateFormatter()
             var rawValue: [String] = []
             if let filename {
-                rawValue.append("\(String.filename)=\"\(filename)\"")
+                if filename.ascii != nil {
+                    rawValue.append("\(String.filename)=\"\(filename)\"")
+                } else {
+                    rawValue.append("\(String.filename)*=UTF-8''\(filename.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")")
+                }
             }
             if let creationDate {
                 rawValue.append("\(String.creationDate)=\"\(formatter.string(from: creationDate))\"")
