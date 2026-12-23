@@ -61,7 +61,7 @@ let package: Package = Package(
         .package(url: "https://github.com/apple/swift-async-dns-resolver", branch: "main"),
         .package(url: "https://github.com/apple/swift-nio", branch: "main"),
         .package(url: "https://github.com/apple/swift-nio-extras", branch: "main"),
-        .package(url: "https://github.com/apple/swift-nio-imap", branch: "main"),
+        .package(url: "https://github.com/apple/swift-nio-imap", revision: "83e619c73f4be04d29b920f66570263b760e7bcb"),
         .package(url: "https://github.com/apple/swift-nio-ssl", branch: "main"),
         .package(url: "https://github.com/apple/swift-nio-transport-services", branch: "main")
     ],
