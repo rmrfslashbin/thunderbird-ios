@@ -51,7 +51,6 @@
 
 
 //In development strings
-"feature_not_implemented" = "This feature has not been implemented yet";
 "demo_button" = "Demo";
 
 //Headers
@@ -81,6 +80,11 @@
 "settings_header" = "Settings";
 "options_button" = "Options";
 "empty_inbox" = "Your inbox is empty";
+"empty_mailbox" = "No Mail";
+"mailbox_loading" = "Loading mail";
+"mailbox_failed" = "Can't Load Mail";
+"retry_button" = "Try Again";
+"no_subject" = "No subject";
 "new_messages_will_appear" = "New messages will appear here as they arrive";
 "add_another_account" = "Add another account";
 "add_account_header" = "Add Account";
