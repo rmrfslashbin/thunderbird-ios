@@ -11,6 +11,8 @@ public enum MethodError: String, CaseIterable, CustomStringConvertible, Decodabl
     case forbidden
     case invalidArguments, invalidResultReference
     case serverFail, serverPartialFail, serverUnavailable
+    /// Something else changed the data since it was read.
+    case stateMismatch
     case unknownMethod
 
     /// Required for `CustomStringConvertible` conformance.
@@ -25,6 +27,7 @@ public enum MethodError: String, CaseIterable, CustomStringConvertible, Decodabl
         case .invalidResultReference: "Invalid result reference"
         case .serverFail, .serverPartialFail: "Server fail"
         case .serverUnavailable: "Sever unavailable"
+        case .stateMismatch: "State mismatch"
         case .unknownMethod: "Unknown method"
         }
     }

@@ -28,6 +28,7 @@ struct ReadEmailView: View {
     @State private var showsRemoteContent: Bool = false
     @State private var isMoving: Bool = false
     @State private var isDeleting: Bool = false
+    @State private var isMakingRule: Bool = false
     #if os(iOS)
     @State private var related: RelatedQuery?
     #endif
@@ -139,6 +140,10 @@ struct ReadEmailView: View {
                     #endif
                     Menu("reply_button", systemImage: "arrowshape.turn.up.left") {
                         answers(account)
+                        if account.mayHaveRules, let place, ![.drafts, .sent, .junk].contains(place.mailbox.role) {
+                            Divider()
+                            Button("rule_create", systemImage: "line.3.horizontal.decrease.circle") { isMakingRule = true }
+                        }
                         #if os(iOS)
                         Divider()
                         let printed: PrintedEmail = PrintedEmail(email, allowsRemoteContent: showsRemoteContent)
@@ -169,6 +174,13 @@ struct ReadEmailView: View {
             if let account, let actions, let place {
                 MovePicker(account: account, current: place.mailbox) { target in
                     actions.move([email], from: place, to: .mailbox(target))
+                }
+            }
+        }
+        .sheet(isPresented: $isMakingRule) {
+            if let account {
+                RuleEditor(for: email, in: account) { rule, ids in
+                    if place?.mailbox.role == .inbox { actions?.applied(rule, to: ids, in: account.id) }
                 }
             }
         }
