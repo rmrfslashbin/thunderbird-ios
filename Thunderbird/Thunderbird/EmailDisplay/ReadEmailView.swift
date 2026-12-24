@@ -76,6 +76,9 @@ struct ReadEmailView: View {
             EmailHeaderView(email: email)
             if case .loaded = phase, let body: EmailBody = email.body {
                 AttachmentsView(attachments: body.files)
+                if let unsubscribe: Unsubscribe = body.unsubscribe, let account, let place, ![.junk, .drafts, .sent].contains(place.mailbox.role) {
+                    UnsubscribeView(unsubscribe, email: email, account: account)
+                }
                 if !showsRemoteContent, MessageDocument.hasRemoteContent(body) {
                     HStack {
                         Label("remote_images_blocked", systemImage: "photo.badge.exclamationmark")

@@ -197,6 +197,12 @@
 "to_header" = "To";
 "from_header" = "From";
 "reply_to_header" = "Reply To";
+"unsubscribe_button" = "Unsubscribe";
+"unsubscribe_done" = "Unsubscribed";
+"unsubscribe_failed" = "You Weren't Unsubscribed";
+"unsubscribe_label" = "Mailing list";
+"unsubscribe_message %@" = "This tells %@ to stop sending you this mailing list.";
+"unsubscribe_title" = "Unsubscribe from This Mailing List?";
 "date_header" = "Date";
 "files_header" = "Files";
 "print_button" = "Print";

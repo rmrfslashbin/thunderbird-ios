@@ -58,6 +58,8 @@ public struct Part: CustomStringConvertible, RawRepresentable, Sendable {
 
     /// The actual part content, encoded as an ASCII string using the transfer encoding specified in the part header; typically base64 or quoted-printable
     public let data: Data
+    /// The headers that say how to leave a mailing list, by name in lowercase. They aren't written out.
+    public private(set) var listHeaders: [String: String] = [:]
 
     /// The headers to write for this part: Content-Disposition, Content-Transfer-Encoding and Content-Type, in that
     /// order, leaving out any that are `nil`.
@@ -178,6 +180,7 @@ public struct Part: CustomStringConvertible, RawRepresentable, Sendable {
             contentID: contentID,
             contentType: headers["content-type"].flatMap { ContentType(rawValue: $0) } ?? .text(.plain, .ascii)
         )
+        listHeaders = headers.filter { ["list-unsubscribe", "list-unsubscribe-post"].contains($0.key) }
     }
 
     /// Make a part from its content and headers.

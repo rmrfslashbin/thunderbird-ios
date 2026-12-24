@@ -281,11 +281,16 @@ private struct StoredBody: Codable {
 
     let html, text, preview: String?
     let attachments: [Attachment]
+    let unsubscribe: Unsubscribe?
+    /// What was read from the email when it was kept; `nil` before ``unsubscribe`` was.
+    let version: Int?
 
     init(_ body: EmailBody) {
         html = body.html(.none)
         text = body.text
         preview = body.preview
+        unsubscribe = body.unsubscribe
+        version = 1
         attachments = body.attachments.map {
             Attachment(data: $0.data, contentType: $0.contentType.rawValue, contentDisposition: $0.contentDisposition.rawValue, contentID: $0.contentID?.description)
         }
@@ -303,7 +308,9 @@ private struct StoredBody: Codable {
                     data: attachment.data, contentType: contentType, contentDisposition: contentDisposition,
                     contentID: attachment.contentID.map { ContentID($0) }))
         }
-        return EmailBody(html: html, text: text, attachments: restored, preview: preview)
+        var body: EmailBody = EmailBody(html: html, text: text, attachments: restored, preview: preview, unsubscribe: unsubscribe)
+        body.isIncomplete = version == nil
+        return body
     }
 }
 

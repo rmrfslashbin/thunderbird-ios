@@ -216,7 +216,8 @@ public struct OutgoingMessage: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
-private extension Account {
+extension Account {
+    /// The first of the account's own addresses among some.
     func identity(in addresses: [EmailAddressProtocol]) -> EmailAddress? {
         addresses.lazy.flatMap(\.addresses).compactMap { self.identity($0.value) }.first
     }

@@ -38,6 +38,22 @@ struct MailCacheTests {
         #expect(await cache.page(of: Mailbox("INBOX", role: .inbox), in: UUID()) == nil)
     }
 
+    //Expect: Keep how to leave a mailing list, and know which emails were kept before that was read.
+    @Test func body_unsubscribe() async throws {
+        let cache: MailCache = MailCache(url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let email: Email = Email(id: "1")
+        await cache.save(EmailBody(text: "Hi", unsubscribe: .page(URL(string: "https://example.com")!)), of: email, in: accountID)
+        let body: EmailBody = try #require(await cache.body(of: email, in: accountID))
+        #expect(body.unsubscribe == .page(URL(string: "https://example.com")!))
+        #expect(!body.isIncomplete)
+        let folder: URL = url.appending(path: "\(accountID)/messages")
+        let file: URL = try #require(try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil).first)
+        try Data(#"{"text": "Hi", "attachments": []}"#.utf8).write(to: file)
+        #expect(await cache.body(of: email, in: accountID)?.isIncomplete == true)
+        #expect(await cache.body(of: email, in: accountID)?.text == "Hi")
+    }
+
     //Expect: The text, pictures and files come back as they were.
     @Test func body() async throws {
         let cache: MailCache = MailCache(url)
