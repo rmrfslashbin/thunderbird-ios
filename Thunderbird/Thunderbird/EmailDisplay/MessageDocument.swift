@@ -29,6 +29,28 @@ struct MessageDocument: Equatable {
         }
     }
 
+    /// An email for paper: with its subject, sender, recipients, date and files above the text, and always on white.
+    init(printing email: Email, title: String, allowsRemoteContent: Bool) {
+        self.allowsRemoteContent = allowsRemoteContent
+        func names(_ addresses: [EmailAddressProtocol]) -> String { addresses.flatMap(\.addresses).map(\.description).joined(separator: ", ") }
+        let rows: [(title: String, value: String)] = [
+            (String(localized: "from_header"), names(email.from.isEmpty ? email.sender : email.from)), (String(localized: "to_header"), names(email.to)),
+            (String(localized: "cc_header"), names(email.cc)), (String(localized: "date_header"), (email.sent ?? email.received)?.timestamp ?? ""),
+            (String(localized: "files_header"), email.body?.files.map(\.displayName).joined(separator: ", ") ?? "")
+        ]
+        let lines: String = rows.filter { !$0.value.isEmpty }.map { "<div style=\"display: block\"><b>\($0.title.htmlEscaped)</b> \($0.value.htmlEscaped)</div>" }.joined()
+        let header: String = """
+            <div style="all: initial; display: block; color: black; font: 11pt -apple-system; border-bottom: 1px solid gray; padding-bottom: 8pt; margin-bottom: 12pt">\
+            <div style="display: block; font-size: 16pt; font-weight: bold; margin-bottom: 6pt" dir="auto">\(title.htmlEscaped)</div>\(lines)</div>
+            """
+        let head: String = Self.head(allowsRemoteContent, style: Self.lightStyle)
+        if let source: String = email.body?.html(), !source.isBlank {
+            html = source.insertingAfterDoctype(head + header)
+        } else {
+            html = "<!DOCTYPE html>\(head)\(header)<div class=\"plain-text\" dir=\"auto\">\((email.body?.text ?? "").linkedHTML)</div>"
+        }
+    }
+
     /// Whether the body refers to pictures or styles on the internet.
     static func hasRemoteContent(_ body: EmailBody) -> Bool {
         guard let html: String = body.html(.none) else { return false }

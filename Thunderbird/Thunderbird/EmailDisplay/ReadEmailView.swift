@@ -125,6 +125,20 @@ struct ReadEmailView: View {
                     Spacer()
                     Menu("reply_button", systemImage: "arrowshape.turn.up.left") {
                         answers(account)
+                        #if os(iOS)
+                        Divider()
+                        let printed: PrintedEmail = PrintedEmail(email, allowsRemoteContent: showsRemoteContent)
+                        ShareLink("share_button", item: printed, preview: SharePreview(printed.title))
+                        Button("print_button", systemImage: "printer") {
+                            Task {
+                                do {
+                                    try await printed.print()
+                                } catch {
+                                    actions?.error = error
+                                }
+                            }
+                        }
+                        #endif
                     }
                     .disabled(!isLoaded)  // The quoted text isn't here yet
                 }

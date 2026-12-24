@@ -94,7 +94,7 @@ struct MessageWebView<Header: View> {
 
 /// A content rule that stops every request to the network.
 @MainActor
-private enum RemoteContent {
+enum RemoteContent {
     static var blocked: WKContentRuleList {
         get async throws {
             if let list { return list }
