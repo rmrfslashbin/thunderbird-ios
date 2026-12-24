@@ -151,9 +151,8 @@ let package: Package = Package(
             name: "SMTP",
             dependencies: [
                 .product(name: "NIO", package: "swift-nio"),
-                .product(name: "NIOExtras", package: "swift-nio-extras"),
                 .product(name: "NIOSSL", package: "swift-nio-ssl"),
-                .product(name: "NIOTransportServices", package: "swift-nio-transport-services"),
+                .product(name: "NIOTLS", package: "swift-nio"),
                 "EmailAddress",
                 "MIME"
             ]),

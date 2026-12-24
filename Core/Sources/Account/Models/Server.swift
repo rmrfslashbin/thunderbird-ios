@@ -212,35 +212,33 @@ extension JMAP.Authorization {
     }
 }
 
-/// Extends `SMTPError` with additional error reasons.
-extension SMTPError {
-    /// Error indicating OAuth 2.0 is not supported for this SMTP configuration.
-    public static var oAuth2NotSupported: Self { .response("OAuth2 not supported") }
-    /// Error indicating the provided configuration is not for an SMTP server.
-    public static var serverProtocolMismatch: Self { .response("Server protocol mismatch") }
-}
-
-/// Extends `SMTP.Server` with convenience initializers for generic servers.
 extension SMTP.Server {
-    /// Creates an SMTP server instance from a generic `Server` and credentials.
+    /// Creates an SMTP server from a generic `Server` and credentials.
     ///
-    /// - Parameters:
-    ///   - server: The generic server configuration which must specify the SMTP protocol.
-    ///   - authorization: The credentials to use for authentication.
-    /// - Throws: `SMTPError.serverProtocolMismatch` when `server.serverProtocol` is not `.smtp`.
-    /// - Throws: `SMTPError.requiredTLSNotConfigured` when `.tls` is incorrectly specified for SMTP.
-    /// - Throws: `SMTPError.serverProtocolMismatch` when OAuth2 is requested for SMTP.
+    /// - Throws: `SMTPError.serverProtocolMismatch` if `server` isn't for SMTP, or `.signInNotSupported` without a credential.
     public init(_ server: Server, authorization: Authorization) throws {
         guard server.serverProtocol == .smtp else {
             throw SMTPError.serverProtocolMismatch
         }
-        guard server.connectionSecurity != .tls else {
-            throw SMTPError.requiredTLSNotConfigured
+        let credential: Credential
+        switch authorization {
+        case .basic(_, let password): credential = .password(password)
+        case .oauth(_, let token, _): credential = .token(token.value)
+        case .none: throw SMTPError.signInNotSupported
         }
-        guard server.authenticationType != .oauth2 else {
-            throw SMTPError.serverProtocolMismatch
-        }
-        self.init(hostname: server.hostname, username: server.username, password: authorization.rawValue)
+        let connectionSecurity: SMTP.ConnectionSecurity =
+            switch server.connectionSecurity {
+            case .tls: .tls
+            case .startTLS: .startTLS
+            case .none: .none
+            }
+        self.init(
+            connectionSecurity,
+            hostname: server.hostname,
+            username: server.username.isEmpty ? authorization.user : server.username,
+            credential: credential,
+            port: server.port
+        )
     }
 }
 
@@ -269,30 +267,13 @@ extension Server {
 extension Server.ConnectionSecurity {
     /// Creates a connection security value from an autoconfiguration socket type.
     ///
-    /// - Parameters:
-    ///   - socketType: The autoconfiguration socket type.
-    ///   - serverProtocol: The server protocol context. When `.smtp`, `.ssl` is overridden to `.startTLS`.
-    init(_ socketType: EmailProvider.Server.SocketType, for serverProtocol: ServerProtocol? = nil) {
+    /// - Parameter socketType: The autoconfiguration socket type.
+    init(_ socketType: EmailProvider.Server.SocketType) {
         switch socketType {
         case .ssl:
-            guard serverProtocol != .smtp else { fallthrough }  // SMTP only supports STARTTLS; override autoconfig
             self = .tls
         case .startTLS:
             self = .startTLS
-        }
-    }
-}
-
-/// Extends `Authorization` to extract a raw credential string.
-private extension Authorization {
-    /// The credential string to pass to protocol clients.
-    ///
-    /// - Returns: The password or token value, or an empty string when none.
-    var rawValue: String {
-        switch self {
-        case .basic(_, let password): password
-        case .oauth(_, let token, _): token.value
-        case .none: ""
         }
     }
 }

@@ -21,11 +21,9 @@ struct KnownIssueTests {
         let server = Server(.smtp, connectionSecurity: .startTLS, authenticationType: .oauth2, username: "user@example.com", hostname: "smtp.example.com")
         let authorization: Authorization = .oauth(user: "user@example.com", token: .bearer("ACCESS", .distantFuture), refresh: .refresh("REFRESH"))
 
-        withKnownIssue("Tracked in #655") {
-            // Act & Assert
-            #expect(throws: Never.self) {
-                try SMTP.Server(server, authorization: authorization)
-            }
+        // Act & Assert
+        #expect(throws: Never.self) {
+            try SMTP.Server(server, authorization: authorization)
         }
     }
 

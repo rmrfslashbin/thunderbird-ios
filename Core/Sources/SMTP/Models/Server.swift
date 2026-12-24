@@ -13,17 +13,30 @@ public struct Server: CustomStringConvertible, Equatable, Sendable {
     public let username: String
     /// The password for `AUTH LOGIN`. It's sent base64-encoded, which anyone can read unless the connection is
     /// encrypted.
-    public let password: String
+    public let credential: Credential
     public let port: Int
 
-    /// Make a server from its address and credentials.
-    ///
-    /// - Parameters:
-    ///   - connectionSecurity: How to secure the connection. Defaults to STARTTLS.
-    ///   - hostname: The server's host name.
-    ///   - username: The user name to sign in with.
-    ///   - password: The password to sign in with.
-    ///   - port: The port to connect to. Defaults to 587, the mail submission port.
+    /// What to sign in with.
+    public enum Credential: Equatable, Sendable {
+        case password(String)
+        /// An OAuth access token.
+        case token(String)
+    }
+
+    public init(
+        _ connectionSecurity: ConnectionSecurity = .startTLS,
+        hostname: String,
+        username: String,
+        credential: Credential,
+        port: Int = 587
+    ) {
+        self.connectionSecurity = connectionSecurity
+        self.hostname = hostname
+        self.username = username
+        self.credential = credential
+        self.port = port
+    }
+
     public init(
         _ connectionSecurity: ConnectionSecurity = .startTLS,
         hostname: String,
@@ -31,11 +44,7 @@ public struct Server: CustomStringConvertible, Equatable, Sendable {
         password: String,
         port: Int = 587
     ) {
-        self.connectionSecurity = connectionSecurity
-        self.hostname = hostname
-        self.username = username
-        self.password = password
-        self.port = port
+        self.init(connectionSecurity, hostname: hostname, username: username, credential: .password(password), port: port)
     }
 
     // MARK: CustomStringConvertible

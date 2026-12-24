@@ -50,6 +50,14 @@
 "error_offline" = "The internet connection appears to be offline. Try again when you're connected.";
 "error_other %@" = "The mail server and the app didn't understand each other. (%@)";
 "error_provider_not_supported" = "Signing in on the provider's website isn't available for this address. Use a password instead.";
+"error_send_address %@" = "%@ isn't an email address that mail can be sent to. Check it and try again.";
+"error_send_no_recipient" = "Add someone to send this message to.";
+"error_send_recipients %@ %@" = "The message wasn't sent to anyone, because the mail server turned down %1$@. The server said: \U201C%2$@\U201D";
+"error_send_refused %@" = "The mail server didn't accept the message, so it wasn't sent. The server said: \U201C%@\U201D";
+"error_send_sign_in %@" = "The outgoing mail server didn't accept the sign-in. Check its settings. The server said: \U201C%@\U201D";
+"error_send_sign_in_unsupported" = "The outgoing mail server doesn't accept sign-ins this way. Check its security and port in the server settings.";
+"error_send_too_large %@" = "The message is too large. This mail server accepts up to %@.";
+"error_send_unknown" = "The connection ended before the mail server confirmed the message, so it may have been sent. Check with the recipient, or your Sent folder, before you send it again.";
 "error_sign_in" = "The mail server didn't accept the sign-in. Check the email address and password.";
 "error_sign_in %@" = "The mail server didn't accept the sign-in. Check the email address and password. The server said: \U201C%@\U201D";
 "error_sign_in_again" = "Your sign-in has expired. Tap the account in Settings to sign in again.";

@@ -348,3 +348,32 @@ extension String.Encoding {
         self.init(rawValue: CFStringConvertEncodingToNSStringEncoding(encoding))
     }
 }
+
+extension Part {
+    /// Plain text to send. Long lines and other scripts than Latin arrive as they were typed.
+    public init(text: String) {
+        let text: String = text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+        self.init(
+            data: Data(text.quotedPrintable.utf8), contentTransferEncoding: .quotedPrintable, contentType: .text(.plain, .utf8))
+    }
+}
+
+extension String {
+    /// The text in quoted-printable: https://www.rfc-editor.org/rfc/rfc2045#section-6.7
+    var quotedPrintable: String {
+        split(separator: "\n", omittingEmptySubsequences: false).map { line in
+            var lines: [String] = [""]
+            let bytes: [UInt8] = [UInt8](line.utf8)
+            for (index, byte) in bytes.enumerated() {
+                let isBlank: Bool = byte == 0x20 || byte == 0x09
+                let isPlain: Bool = (0x21...0x7E).contains(byte) && byte != UInt8(ascii: "=") || isBlank && index < bytes.count - 1
+                let encoded: String = isPlain ? String(UnicodeScalar(byte)) : "=" + (byte < 16 ? "0" : "") + String(byte, radix: 16, uppercase: true)
+                if lines[lines.count - 1].utf8.count + encoded.utf8.count > 75 {
+                    lines.append("")  // 75 and the "=" that says the line goes on
+                }
+                lines[lines.count - 1] += encoded
+            }
+            return lines.joined(separator: "=\r\n")
+        }.joined(separator: "\r\n")
+    }
+}
