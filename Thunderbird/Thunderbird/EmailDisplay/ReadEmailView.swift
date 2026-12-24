@@ -135,17 +135,6 @@ struct ReadEmailView: View {
                 }
             }
         }
-        .toolbar {
-            if let account, let actions, let mailbox {
-                ToolbarItem(placement: .primaryAction) {
-                    Menu("more_button", systemImage: "ellipsis") {
-                        let buttons: MailActionButtons = MailActionButtons(actions: actions, email: email, mailbox: mailbox, account: account)
-                        buttons.read
-                        buttons.flag
-                    }
-                }
-            }
-        }
         .disabled(actions?.isGone(email) == true)
         .onChange(of: actions?.isGone(email)) { _, isGone in
             if isGone == true { dismiss() }

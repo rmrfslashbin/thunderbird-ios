@@ -48,6 +48,20 @@ final class MailActions {
     /// The emails to leave out of the list.
     var hidden: Set<Email.ID> { committing.union(pending?.emails ?? []) }
 
+    /// The emails in the list, without those that are being moved.
+    var emails: [Email] {
+        guard case .emails(let emails) = loader.content else { return [] }
+        let hidden: Set<Email.ID> = hidden
+        return emails.filter { !hidden.contains($0.id) }
+    }
+
+    /// The email that many places after another in the list, or before it if negative; `nil` past either end.
+    func email(_ offset: Int, after email: Email) -> Email? {
+        let emails: [Email] = emails
+        guard let index: Int = emails.firstIndex(where: { $0.id == email.id }), emails.indices.contains(index + offset) else { return nil }
+        return emails[index + offset]
+    }
+
     /// Whether the email isn't where it was opened from anymore.
     func isGone(_ email: Email) -> Bool { hidden.contains(email.id) || gone.contains(email.id) }
 
