@@ -52,8 +52,16 @@ final class MailActions {
     /// The emails to leave out of the list.
     var hidden: Set<Email.ID> { committing.union(pending?.emails ?? []) }
 
+    /// Whether emails that answer each other follow each other in the list.
+    var isGrouped: Bool = false
+
     /// The emails in the list, without those that are being moved.
-    var emails: [Email] {
+    var emails: [Email] { isGrouped ? conversations.flatMap(\.emails) : visible }
+
+    /// The same emails as conversations. Without grouping, each is one of its own.
+    var conversations: [Conversation] { isGrouped ? Conversation.grouped(visible) : visible.map { Conversation($0) } }
+
+    private var visible: [Email] {
         guard case .emails(let emails) = loader.content else { return [] }
         let hidden: Set<Email.ID> = hidden
         return emails.filter { !hidden.contains($0.id) }

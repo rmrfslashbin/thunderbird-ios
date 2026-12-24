@@ -98,6 +98,9 @@
 "filter_button" = "Show";
 "filter_flagged" = "Flagged";
 "filter_unread" = "Unread";
+"conversation_close" = "Close conversation";
+"conversation_open %lld" = "Show all %lld messages of this conversation";
+"group_conversations" = "Group by Conversation";
 "flag_button" = "Flag";
 "junk_button" = "Mark as Junk";
 "mark_all_read_button" = "Mark All as Read";
