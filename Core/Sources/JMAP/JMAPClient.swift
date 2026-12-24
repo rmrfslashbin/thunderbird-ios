@@ -297,7 +297,7 @@ public class JMAPClient {
     private let logger: Logger?
     private var authorization: Authorization
 
-    private var currentSession: Session {
+    var currentSession: Session {
         get async throws {
             if let session { return session }
             return try await session()
@@ -308,11 +308,11 @@ public class JMAPClient {
         get async throws { try await currentSession.mailAccountID }
     }
 
-    private func perform(_ methods: [any Method]) async throws -> [any MethodResponse] {
+    func perform(_ methods: [any Method]) async throws -> [any MethodResponse] {
         try await URLSession.jmap.jmapAPI(methods, url: try await currentSession.apiURL, authorization: authorization)
     }
 
-    private func perform<Response: MethodResponse>(_ methods: [any Method]) async throws -> Response {
+    func perform<Response: MethodResponse>(_ methods: [any Method]) async throws -> Response {
         guard let response: Response = try await perform(methods).last as? Response else {
             throw JMAPError.underlying(URLError(.cannotDecodeContentData))
         }
@@ -320,7 +320,7 @@ public class JMAPClient {
     }
 
     // A set method succeeds as a whole even if the server refused a change in it
-    private func set(_ methods: [any Method]) async throws -> MethodSetResponse {
+    @discardableResult func set(_ methods: [any Method]) async throws -> MethodSetResponse {
         let response: MethodSetResponse = try await perform(methods)
         if let error: SetError = [response.notCreated, response.notUpdated, response.notDestroyed].lazy.compactMap(\.values.first).first {
             throw JMAPError.set(error)

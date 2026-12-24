@@ -61,6 +61,15 @@ public struct MethodQueryResponse: MethodResponse {
     public let id: UUID
 }
 
+/// What the server read from files.
+struct MethodParseResponse: MethodResponse {
+    let parsed: [String: Any]
+
+    // MARK: MethodResponse
+    let name: String
+    let id: UUID
+}
+
 public struct MethodSetResponse: MethodResponse {
     public let created: [String: Any]
     public let updated: [String]

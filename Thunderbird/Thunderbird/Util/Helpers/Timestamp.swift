@@ -13,6 +13,9 @@ extension Date {
         formatted(Date.ISO8601FormatStyle(timeZoneSeparator: .colon, timeZone: timeZone))
     }
 
+    /// The day in the device's time zone, such as `2026-12-23`.
+    var day: String { formatted(Date.ISO8601FormatStyle(timeZone: .autoupdatingCurrent).year().month().day()) }
+
     /// The date and time as they are said, for VoiceOver.
     var spoken: String { formatted(date: .long, time: .shortened) }
 }
