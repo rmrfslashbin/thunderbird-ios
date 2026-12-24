@@ -124,9 +124,15 @@ public final class MailboxManager {
     /// error is put in `error`.
     public func refreshMailboxes() async {
         error = nil
+        if mailboxes.isEmpty {
+            // Show the ones from last time until the server answers
+            mailboxes = await MailCache.shared.mailboxes(in: account.id)
+            await folderManager.refreshFolders(mailboxes: mailboxes)
+        }
         do {
             mailboxes = try await account.mailboxes(previous: mailboxes)
             await folderManager.refreshFolders(mailboxes: mailboxes)
+            await MailCache.shared.save(mailboxes, in: account.id)
         } catch {
             self.error = AccountError(error)
         }

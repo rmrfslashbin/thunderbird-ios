@@ -91,7 +91,7 @@ import Testing
     //Expect: Add older emails once each, until there are no more.
     @Test func loadOlder() async {
         let loader = MailboxLoader()
-        await loader.load(inbox) { _ in page(1...3) }
+        await loader.load(inbox) { _, _ in page(1...3) }
         #expect(loader.hasOlder)
         await loader.loadOlder { last in
             #expect(last.id == "3")
@@ -108,7 +108,7 @@ import Testing
     //Expect: Keep the emails, and offer to try again.
     @Test func loadOlder_keepsEmails_whenItFails() async {
         let loader = MailboxLoader()
-        await loader.load(inbox) { _ in page(1...3) }
+        await loader.load(inbox) { _, _ in page(1...3) }
         await loader.loadOlder { _ in throw Failure() }
         #expect(subjects(loader) == ["1", "2", "3"])
         #expect(loader.olderError is Failure)
@@ -118,16 +118,16 @@ import Testing
     //Expect: Read all emails in the list again, but no more than the limit, and keep those after it.
     @Test func load_refreshesWholeList() async {
         let loader = MailboxLoader()
-        await loader.load(inbox) { limit in
+        await loader.load(inbox) { limit, _ in
             #expect(limit == Account.visibleLimit)
             return page(1...150)
         }
-        await loader.load(inbox) { limit in
+        await loader.load(inbox) { limit, _ in
             #expect(limit == 150)
             return page(1...150)
         }
         await loader.loadOlder { _ in page(151...300, hasOlder: false) }
-        await loader.load(inbox) { limit in
+        await loader.load(inbox) { limit, _ in
             #expect(limit == Account.refreshLimit)
             return page(2...201)
         }
@@ -138,11 +138,11 @@ import Testing
     //Expect: Show results, then the mailbox again as it was, and drop results that come too late.
     @Test func search() async {
         let loader = MailboxLoader()
-        await loader.load(inbox) { _ in page(1...3) }
-        await loader.load(inbox, search: "a") { _ in page(2...2, hasOlder: false) }
+        await loader.load(inbox) { _, _ in page(1...3) }
+        await loader.load(inbox, search: "a") { _, _ in page(2...2, hasOlder: false) }
         #expect(subjects(loader) == ["2"])
-        await loader.load(inbox, search: "b") { _ in
-            await loader.load(inbox) { _ in throw CancellationError() }
+        await loader.load(inbox, search: "b") { _, _ in
+            await loader.load(inbox) { _, _ in throw CancellationError() }
             return page(3...3)
         }
         #expect(subjects(loader) == ["1", "2", "3"])
@@ -151,21 +151,36 @@ import Testing
     //Expect: Not call the mailbox empty when there are older emails.
     @Test func remove() async {
         let loader = MailboxLoader()
-        await loader.load(inbox) { _ in page(1...2) }
+        await loader.load(inbox) { _, _ in page(1...2) }
         loader.remove(["1", "2"])
         #expect(subjects(loader) == [])
-        await loader.load(inbox) { _ in page(1...2, hasOlder: false) }
+        await loader.load(inbox) { _, _ in page(1...2, hasOlder: false) }
         loader.remove(["1", "2"])
         #expect(subjects(loader) == nil)
     }
 
-    //Expect: Fail quietly when nobody asked.
-    @Test func load_isQuiet_whenAutomatic() async {
-        let loader = MailboxLoader()
-        await loader.load(inbox) { _ in page(1...2) }
-        await loader.load(inbox, isAutomatic: true) { _ in throw Failure() }
+    //Expect: Show the saved list at once, also when the server can't be reached, and save changes to it.
+    @Test func load_showsSavedEmails() async throws {
+        let url: URL = .temporaryDirectory.appending(path: "MailboxLoaderTests-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let cache = MailCache(url)
+        await cache.save(page(1...3), of: inbox.mailbox, in: inbox.accountID)
+        let loader = MailboxLoader(cache: cache)
+        await loader.load(inbox) { _, shown in
+            #expect(shown?.emails.count == 3)
+            #expect(subjects(loader) == ["1", "2", "3"])
+            throw Failure()
+        }
+        #expect(subjects(loader) == ["1", "2", "3"])
+        #expect(loader.refreshError is Failure)
+        loader.remove(["2"])
+        for _ in 0..<100 where await cache.page(of: inbox.mailbox, in: inbox.accountID)?.emails.count != 2 {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(await cache.page(of: inbox.mailbox, in: inbox.accountID)?.emails.map(\.id) == ["1", "3"])
+        await loader.load(inbox) { _, _ in nil }  // Nothing changed
+        #expect(subjects(loader) == ["1", "3"])
         #expect(loader.refreshError == nil)
-        #expect(subjects(loader) == ["1", "2"])
     }
 
     @Test(arguments: [
@@ -193,6 +208,6 @@ import Testing
 
 extension MailboxLoader {
     func load(_ selection: MailboxSelection, fetch: () async throws -> [Email]) async {
-        await load(selection) { _ in EmailPage(emails: try await fetch()) }
+        await load(selection) { _, _ in EmailPage(emails: try await fetch()) }
     }
 }

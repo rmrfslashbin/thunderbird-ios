@@ -12,7 +12,7 @@ struct JMAPClientTests {
         let mailboxes: [Mailbox] = try await client.mailboxes()
         #expect(mailboxes.count > 0)
         #expect(mailboxes.compactMap { $0.role }.contains(.inbox) == true)
-        let emails: [Email] = try await client.emails(in: mailboxes.first!)
+        let emails: [Email] = try await client.emails(in: mailboxes.first!).emails
         for email in emails {
             print(email)
         }

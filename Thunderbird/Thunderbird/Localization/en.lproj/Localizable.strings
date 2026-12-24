@@ -135,6 +135,7 @@
 "empty_mailbox" = "No Mail";
 "mailbox_loading" = "Loading mail";
 "mailbox_failed" = "Can't Load Mail";
+"mailbox_outdated" = "Not Up to Date";
 "retry_button" = "Try Again";
 "search_loading" = "Searching";
 "search_prompt" = "Search";

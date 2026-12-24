@@ -14,8 +14,11 @@ public protocol MethodResponse: Identifiable {
 public struct MethodGetResponse: MethodResponse {
     public let data: Data
     public let notFound: [String]
+    /// Changes whenever anything of this type changes on the server.
+    public let state: String?
 
-    init(_ name: String, data: Data, notFound: [String], id: UUID) {
+    init(_ name: String, data: Data, notFound: [String], state: String? = nil, id: UUID) {
+        self.state = state
         self.name = name
         self.data = data
         self.notFound = notFound
@@ -25,6 +28,15 @@ public struct MethodGetResponse: MethodResponse {
     public func decode<T>(_ type: T.Type) throws -> T where T: Decodable {
         try JSONDecoder(date: .jmap).decode(type, from: data)
     }
+
+    // MARK: MethodResponse
+    public let name: String
+    public let id: UUID
+}
+
+/// What changed since an earlier state: https://www.rfc-editor.org/rfc/rfc8620#section-5.2
+public struct MethodChangesResponse: MethodResponse {
+    public let isEmpty: Bool
 
     // MARK: MethodResponse
     public let name: String

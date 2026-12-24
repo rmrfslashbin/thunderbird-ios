@@ -337,6 +337,24 @@ extension Email {
         }
     }
 
+    /// Asks what changed since an earlier state.
+    struct ChangesMethod: Method {
+        let state: String
+
+        // MARK: Method
+        static let name: String = "\(prefix)changes"
+        let accountID: String
+        let id: UUID = UUID()
+
+        var object: [Any] {
+            [
+                Self.name,
+                ["accountId": accountID, "sinceState": state, "maxChanges": 1],
+                id.uuidString
+            ]
+        }
+    }
+
     struct QueryMethod: Method {
         let filter: Filter?
         let collapseThreads: Bool

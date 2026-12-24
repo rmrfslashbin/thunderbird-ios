@@ -23,8 +23,8 @@ final class MailboxLoader {
         case emails([Email])
     }
 
-    /// A failed refresh of a mailbox whose emails are still shown. Presented as an alert; the emails stay.
-    var refreshError: Error?
+    /// A failed refresh of a mailbox whose emails are still shown. Presented above the list; the emails stay.
+    private(set) var refreshError: Error?
     /// Why older emails couldn't be loaded. Presented at the end of the list.
     private(set) var olderError: Error?
     /// When the list was last read from the server.
@@ -33,7 +33,33 @@ final class MailboxLoader {
     private struct Listing {
         var content: Content = .loading
         var hasOlder: Bool = false
+        var state: String?
+
+        init() {}
+
+        init(_ page: EmailPage) {
+            content = page.emails.isEmpty && !page.hasOlder ? .empty : .emails(page.emails)
+            hasOlder = page.hasOlder
+            state = page.state
+        }
+
+        // What is shown, if there is anything
+        var page: EmailPage? {
+            switch content {
+            case .loading, .failed: nil
+            case .empty: EmailPage(state: state)
+            case .emails(let emails): EmailPage(emails: emails, hasOlder: hasOlder, state: state)
+            }
+        }
     }
+
+    /// - Parameter cache: Where to keep the lists between launches, if anywhere.
+    init(cache: MailCache? = nil) {
+        self.cache = cache
+    }
+
+    private let cache: MailCache?
+    private var saving: Task<Void, Never>?
 
     private var mailbox: Listing = Listing()
     private var results: Listing?  // While searching
@@ -65,6 +91,7 @@ final class MailboxLoader {
         }
         update(&mailbox)
         if results != nil { update(&results!) }
+        save()
     }
 
     /// Take emails out of the list, because they aren't in the mailbox anymore.
@@ -76,6 +103,7 @@ final class MailboxLoader {
         }
         remove(&mailbox)
         if results != nil { remove(&results!) }
+        save()
     }
 
     /// Load a mailbox, or search it, replacing whatever another mailbox had shown.
@@ -85,9 +113,9 @@ final class MailboxLoader {
     /// - Parameters:
     ///   - selection: The mailbox to show.
     ///   - search: What to search for; empty to show the whole mailbox.
-    ///   - isAutomatic: Whether nobody asked for it. If it fails, the emails that are shown stay without an alert.
-    ///   - fetch: Returns the newest emails, at most the given number.
-    func load(_ selection: MailboxSelection, search: String = "", isAutomatic: Bool = false, fetch: (Int) async throws -> EmailPage) async {
+    ///   - fetch: Returns the newest emails, at most the given number, or `nil` if nothing changed since the page that is
+    ///     shown.
+    func load(_ selection: MailboxSelection, search: String = "", fetch: (Int, EmailPage?) async throws -> EmailPage?) async {
         if shown != selection {
             shown = selection
             mailbox = Listing()  // Never show, or open, the previous mailbox's emails under the new one's name
@@ -105,11 +133,16 @@ final class MailboxLoader {
         if case .failed = content {
             listing.content = .loading
         }
+        if search.isEmpty, case .loading = content, let page: EmailPage = await cache?.page(of: selection.mailbox, in: selection.accountID) {
+            guard shown == selection, self.search == search else { return }
+            if case .loading = content { listing = Listing(page) }
+        }
         do {
             // Read again as many as are shown, so that changes in all of them are noticed
-            let page: EmailPage = try await fetch(min(max(emails.count, Account.visibleLimit), Account.refreshLimit))
+            let page: EmailPage? = try await fetch(min(max(emails.count, Account.visibleLimit), Account.refreshLimit), listing.page)
             guard shown == selection, self.search == search else { return }
-            show(page)
+            if let page { show(page) }
+            refreshError = nil
             refreshed = .now
         } catch is CancellationError {
             // The view went away or the refresh was abandoned: nothing to report
@@ -120,7 +153,7 @@ final class MailboxLoader {
                 listing.content = .failed(error)
             } else if case .loading = content {
                 listing.content = .failed(error)
-            } else if !isAutomatic {
+            } else {
                 refreshError = error
             }
         }
@@ -140,6 +173,7 @@ final class MailboxLoader {
             let known: Set<Email.ID> = Set(emails.map(\.id))
             listing.content = .emails(emails + page.emails.filter { !known.contains($0.id) })
             listing.hasOlder = page.hasOlder && !page.emails.isEmpty
+            save()
         } catch {
             guard emails.last?.id == last.id, !Task.isCancelled else { return }
             olderError = AccountError(error) ?? error
@@ -158,6 +192,15 @@ final class MailboxLoader {
             page.emails += emails[(index + 1)...]
             page.hasOlder = hasOlder
         }
-        listing = Listing(content: page.emails.isEmpty && !page.hasOlder ? .empty : .emails(page.emails), hasOlder: page.hasOlder)
+        listing = Listing(page)
+        save()
+    }
+
+    private func save() {
+        guard let cache, let shown, let page: EmailPage = mailbox.page else { return }
+        saving = Task { [saving] in
+            await saving?.value  // In order
+            await cache.save(page, of: shown.mailbox, in: shown.accountID)
+        }
     }
 }

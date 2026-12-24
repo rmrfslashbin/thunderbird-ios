@@ -471,10 +471,16 @@ extension Account {
                     }
                     target = inbox
                 }
-                let emails: [Email] = try await client.emails(in: target, limit: limit, containing: text, after: email?.id).map { Email($0) }
-                return EmailPage(emails: emails, hasOlder: emails.count >= limit)
+                let (emails, state): ([JMAP.Email], String?) = try await client.emails(in: target, limit: limit, containing: text, after: email?.id)
+                return EmailPage(emails: emails.map { Email($0) }, hasOlder: emails.count >= limit, state: state)
             }
         }
+    }
+
+    /// Whether anything may have changed since a page was fetched. IMAP can't tell, so it always may have.
+    public func hasChanges(since page: EmailPage) async throws -> Bool {
+        guard emailProtocol == .jmap, let state: String = page.state else { return true }
+        return try await withJMAP { try await $0.hasChangedEmails(since: state) }
     }
 
     /// The emails for fetched `messages`, newest first, leaving out messages flagged `\Deleted`.
@@ -533,6 +539,18 @@ extension Account {
                 return Email(message, source: try await client.source(of: message))
             }
         }
+    }
+}
+
+extension Account {
+    /// An email's text and attachments, from the device if they were kept there.
+    public func body(of email: Email) async throws -> EmailBody? {
+        if let body: EmailBody = await MailCache.shared.body(of: email, in: id) { return body }
+        let body: EmailBody? = try await self.email(email).body
+        if let body {
+            await MailCache.shared.save(body, of: email, in: id)
+        }
+        return body
     }
 }
 
