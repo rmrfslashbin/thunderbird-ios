@@ -316,6 +316,29 @@ public class IMAPClient {
         return try await execute(command: FetchCommand(set, attributes: attributes.filtered(capabilities)))
     }
 
+    /// Find messages in the selected mailbox that aren't marked as deleted. Returns their UIDs, oldest first.
+    ///
+    /// - Parameters:
+    ///   - text: Words that all have to be in the message; `nil` to find every message.
+    ///   - uid: Only find messages that are older than this one.
+    public func search(_ text: String? = nil, before uid: UID? = nil) async throws -> [UID] {
+        logger?.info("Searching…")
+        var keys: [SearchKey] = [.undeleted]
+        if let uid {
+            guard uid.rawValue > 1 else { return [] }
+            keys.append(.uid(.range(UID(rawValue: 1)...UID(rawValue: uid.rawValue - 1))))
+        }
+        if let text {
+            keys.append(.words(in: text))
+        }
+        return try await execute(command: UIDSearchCommand(key: .and(keys)))
+    }
+
+    /// The position of a message in the selected mailbox; `nil` if it isn't there anymore.
+    public func sequenceNumber(of uid: UID) async throws -> Int? {
+        try await execute(command: SearchCommand(key: .uid(.range(uid...uid)))).first.map { Int($0.rawValue) }
+    }
+
     /// Fetch a specific message by ``SequenceNumber``; fetches complete message by default.
     public func fetch(_ number: SequenceNumber, attributes: [FetchAttribute] = .complete) async throws -> Message {
         logger?.info("Fetching message \(number)…")

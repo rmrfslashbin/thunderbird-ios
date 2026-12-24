@@ -401,46 +401,78 @@ extension Account {
     /// https://github.com/thunderbird/thunderbird-android/blob/9368fc26317eacf8701fb2fbd30328957cfaf90c/core/android/account/src/main/kotlin/net/thunderbird/core/android/account/AccountDefaultsProvider.kt#L46-L51
     public static let visibleLimit: Int = 25
 
+    /// The most emails to fetch again when a list that has grown is refreshed.
+    public static let refreshLimit: Int = 200
+
     /// Fetches the newest emails in the specified mailbox, up to ``visibleLimit``.
+    public func emails(in mailbox: Mailbox = Mailbox("INBOX", role: .inbox)) async throws -> [Email] {
+        try await page(of: mailbox).emails
+    }
+
+    /// Fetches some of a mailbox's emails, newest first.
     ///
     /// Each returned email records the mailbox's name and UIDVALIDITY, so ``email(_:)`` can open the same mailbox later
-    /// and tell whether its UIDs still mean the same messages. Returns no emails without fetching when the server
-    /// reports the mailbox is empty. Messages flagged `\Deleted` are left out, so there may be fewer than
-    /// ``visibleLimit``; thunderbird-android leaves them out of a sync too (`NOT DELETED`).
+    /// and tell whether its UIDs still mean the same messages. Messages flagged `\Deleted` are left out, so there may be
+    /// fewer than `limit` even if there are older ones; thunderbird-android leaves them out of a sync too (`NOT DELETED`).
     ///
-    /// - Parameter mailbox: The mailbox to fetch emails from. Defaults to the INBOX.
-    /// - Throws: An error if fetching fails or protocol is not supported, or ``IMAPError/unexpectedResponse(_:)``
-    ///   if the server didn't say how many messages the mailbox holds.
-    /// - Returns: The emails, newest first.
-    public func emails(in mailbox: Mailbox = Mailbox("INBOX", role: .inbox)) async throws -> [Email] {
-        let isInbox: Bool = mailbox.role == .inbox
+    /// - Parameters:
+    ///   - mailbox: The mailbox.
+    ///   - limit: The most emails to fetch.
+    ///   - text: Only fetch emails that contain all of these words, anywhere.
+    ///   - email: Only fetch emails older than this one, the last of the page before.
+    /// - Throws: An error if fetching fails, or ``IMAPError/unexpectedResponse(_:)`` if the server didn't say how many
+    ///   messages the mailbox holds, or if it renumbered them since `email` was fetched.
+    public func page(of mailbox: Mailbox, limit: Int = visibleLimit, containing text: String? = nil, after email: Email? = nil) async throws -> EmailPage {
         switch emailProtocol {
         case .imap:
             return try await withIMAP(isRepeatable: true) { client in
                 let status: IMAP.Mailbox.Status = try await client.select(mailbox: IMAP.Mailbox.Name(mailbox.name))
+                if let expected: UIDValidity = email?.uidValidity, let actual: UIDValidity = status.uidValidity, actual != expected {
+                    throw IMAPError.unexpectedResponse("UIDVALIDITY of \(mailbox.name) changed")
+                }
                 // A server MUST report it: "The server MUST return the following untagged responses: EXISTS …" (RFC 9051,
                 // section 6.3.2). Without it the newest messages can't be found, and fetching all of them is what this
                 // avoids.
-                guard let count: Int = status.messageCount else {
+                guard var count: Int = status.messageCount else {
                     throw IMAPError.unexpectedResponse("SELECT \(mailbox.name) didn't report a message count")
                 }
-                guard let newest: SequenceSet = SequenceSet.newest(Self.visibleLimit, of: count) else {
-                    return []  // An empty mailbox; fetching from it is an error on some servers
+                guard count > 0 else {
+                    return EmailPage()  // Fetching from an empty mailbox is an error on some servers
                 }
-                let messages: MessageSet = try await client.fetch(newest)
-                return Self.emails(messages, mailboxName: mailbox.name, uidValidity: status.uidValidity)
+                var isSearch: Bool = text != nil
+                if let uid: UID = email?.uid, !isSearch {
+                    if let number: Int = try await client.sequenceNumber(of: uid) {
+                        count = number - 1
+                    } else {
+                        isSearch = true  // It was removed, so its place isn't known. Finding all older ones takes longer.
+                    }
+                }
+                let messages: MessageSet
+                let hasOlder: Bool
+                if isSearch {
+                    let uids: [UID] = try await client.search(text, before: email?.uid)
+                    guard let newest: UIDSet = UIDSet(uids.suffix(limit)) else { return EmailPage() }
+                    messages = try await client.fetch(uid: newest)
+                    hasOlder = uids.count > limit
+                } else {
+                    guard let newest: SequenceSet = SequenceSet.newest(limit, of: count) else { return EmailPage() }
+                    messages = try await client.fetch(newest)
+                    hasOlder = count > limit
+                }
+                return EmailPage(emails: Self.emails(messages, mailboxName: mailbox.name, uidValidity: status.uidValidity), hasOlder: hasOlder)
             }
         case .jmap:
             return try await withJMAP { client in
-                var mailbox: JMAP.Mailbox = JMAP.Mailbox(name: mailbox.name, id: mailbox.id)
-                if isInbox {
+                var target: JMAP.Mailbox = JMAP.Mailbox(name: mailbox.name, id: mailbox.id)
+                if mailbox.role == .inbox {
                     // Asked for before the mailboxes were listed, so its id isn't known
                     guard let inbox: JMAP.Mailbox = try await client.mailboxes().first(where: { $0.role == .inbox }) else {
                         throw JMAPError.method(.invalidArguments)
                     }
-                    mailbox = inbox
+                    target = inbox
                 }
-                return try await client.emails(in: mailbox, limit: Self.visibleLimit).map { Email($0) }
+                let emails: [Email] = try await client.emails(in: target, limit: limit, containing: text, after: email?.id).map { Email($0) }
+                return EmailPage(emails: emails, hasOlder: emails.count >= limit)
             }
         }
     }

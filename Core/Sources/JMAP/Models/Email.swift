@@ -343,6 +343,8 @@ extension Email {
         let calculateTotal: Bool
         let sort: [Sort]
         let limit: Int?
+        /// The id of an email; only what comes after it is returned.
+        let anchor: String?
 
         /// What to order results by.
         struct Sort {
@@ -357,6 +359,7 @@ extension Email {
             filter: Filter? = nil,
             sort: [Sort] = [],
             limit: Int? = nil,
+            after anchor: String? = nil,
             collapseThreads: Bool = false,
             calculateTotal: Bool = false,
             id: UUID = UUID()
@@ -370,6 +373,7 @@ extension Email {
             self.calculateTotal = calculateTotal
             self.sort = sort
             self.limit = limit
+            self.anchor = anchor
             self.id = id
         }
 
@@ -387,6 +391,10 @@ extension Email {
             }
             if let limit {
                 query["limit"] = limit
+            }
+            if let anchor {
+                query["anchor"] = anchor
+                query["anchorOffset"] = 1
             }
             return query
         }

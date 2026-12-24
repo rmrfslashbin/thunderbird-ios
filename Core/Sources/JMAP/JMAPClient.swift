@@ -30,14 +30,21 @@ public class JMAPClient {
         return try await emails(ids)
     }
 
-    /// The newest emails in a mailbox, newest first, without their bodies.
+    /// Fetches the newest emails in a mailbox, newest first.
     ///
     /// - Parameters:
-    ///   - mailbox: The mailbox to list.
-    ///   - limit: The most emails to return.
-    public func emails(in mailbox: Mailbox, limit: Int = 25) async throws -> [Email] {
+    ///   - mailbox: The mailbox.
+    ///   - limit: The most emails to fetch.
+    ///   - text: Only fetch emails that contain these words.
+    ///   - id: Only fetch emails that come after this one in the list.
+    public func emails(in mailbox: Mailbox, limit: Int = 25, containing text: String? = nil, after id: String? = nil) async throws -> [Email] {
+        let inMailbox: Email.Condition = .inMailbox(mailbox.id)
         let query: Email.QueryMethod = try Email.QueryMethod(
-            try await accountID, filter: .inMailbox(mailbox.id), sort: [.newestFirst], limit: limit)
+            try await accountID,
+            filter: text.map { Filter([inMailbox, Email.Condition.text($0)], operator: .and) } ?? .inMailbox(mailbox.id),
+            sort: [.newestFirst],
+            limit: limit,
+            after: id)
         // One request for both: the server fills in the ids that the query found
         let get: Email.GetMethod = try Email.GetMethod(query.accountID, resultOf: query)
         let responses: [any MethodResponse] = try await perform([query, get])
