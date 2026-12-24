@@ -64,7 +64,7 @@ struct MailboxListView: View {
     @ViewBuilder private func rows(_ manager: MailboxManager) -> some View {
         if let error: AccountError = manager.error {
             VStack(alignment: .leading, spacing: 8.0) {
-                Label("mailboxes_failed", systemImage: "exclamationmark.triangle")
+                Label(manager.mailboxes.isEmpty ? "mailboxes_failed" : "mailbox_outdated", systemImage: "exclamationmark.triangle")
                 Text(verbatim: error.message)
                     .font(.footnote)
                     .foregroundStyle(.secondary)

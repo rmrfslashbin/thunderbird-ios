@@ -82,6 +82,7 @@ public final class AccountManager {
             let updatedAccounts = allAccounts.filter { $0.id != account.id }
             try FileManager.default.write(updatedAccounts, to: .accounts)
             allAccounts = updatedAccounts
+            Task { await MailCache.shared.remove(account.id) }
             allAccounts = try FileManager.default.readAccounts(from: .accounts)
         } catch {
             self.error = .fileManager(error)
@@ -96,6 +97,9 @@ public final class AccountManager {
         do {
             URLCredentialStorage.shared.deleteAuthorizations()
             try FileManager.default.write([], to: .accounts)
+            for account in allAccounts {
+                Task { await MailCache.shared.remove(account.id) }
+            }
             allAccounts = []
         } catch {
             self.error = .fileManager(error)

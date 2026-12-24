@@ -429,8 +429,11 @@ public struct EmailPage: Sendable {
     public var emails: [Email]
     /// Whether the mailbox has emails that come after these.
     public var hasOlder: Bool
+    /// What ``Account/hasChanges(since:)`` compares; `nil` if the server has no such thing.
+    public var state: String?
 
-    public init(emails: [Email] = [], hasOlder: Bool = false) {
+    public init(emails: [Email] = [], hasOlder: Bool = false, state: String? = nil) {
+        self.state = state
         self.emails = emails
         self.hasOlder = hasOlder
     }

@@ -19,7 +19,7 @@ import Foundation
 /// as defined by JMAP Mail (RFC 8621 §2).
 public struct Mailbox: CustomStringConvertible, Decodable, Equatable, Hashable, Identifiable, Sendable {
     /// Standardized mailbox roles (e.g., `inbox`, `sent`, `trash`).
-    public enum Role: String, CaseIterable, CustomStringConvertible, Decodable, Identifiable, Sendable {
+    public enum Role: String, CaseIterable, Codable, CustomStringConvertible, Identifiable, Sendable {
         case inbox, archive, drafts, sent, junk, trash
 
         /// Required for `CustomStringConvertible` conformance.
@@ -30,7 +30,7 @@ public struct Mailbox: CustomStringConvertible, Decodable, Equatable, Hashable, 
     }
 
     /// Access rights describing allowed operations on a mailbox.
-    public struct Rights: Decodable, Equatable, Hashable, Sendable {
+    public struct Rights: Codable, Equatable, Hashable, Sendable {
         public let mayReadItems: Bool
         public let mayAddItems: Bool
         public let mayRemoveItems: Bool

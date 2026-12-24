@@ -15,7 +15,7 @@ struct MailView: View {
     @State private var selection: MailboxSelection?
     @State private var unfinished: UnfinishedMessage.Saved?
     @State private var finishedMessages: Int = 0
-    @State private var actions: MailActions = MailActions(MailboxLoader())
+    @State private var actions: MailActions = MailActions(MailboxLoader(cache: .shared))
     @Environment(\.scenePhase) private var scenePhase: ScenePhase
 
     // Made once so its `id` doesn't change and restart the load

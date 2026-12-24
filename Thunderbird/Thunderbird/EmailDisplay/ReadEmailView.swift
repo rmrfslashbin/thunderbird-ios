@@ -43,7 +43,7 @@ struct ReadEmailView: View {
         do {
             if let account {
                 let wasUnread: Bool = email.isUnread
-                email = try await account.email(email)
+                email.body = try await account.body(of: email)
                 if let actions, wasUnread || email.isUnread {
                     email.set(.seen, true)
                     actions.set(.seen, true, for: email, in: account)

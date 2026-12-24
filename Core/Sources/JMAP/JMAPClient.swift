@@ -37,7 +37,7 @@ public class JMAPClient {
     ///   - limit: The most emails to fetch.
     ///   - text: Only fetch emails that contain these words.
     ///   - id: Only fetch emails that come after this one in the list.
-    public func emails(in mailbox: Mailbox, limit: Int = 25, containing text: String? = nil, after id: String? = nil) async throws -> [Email] {
+    public func emails(in mailbox: Mailbox, limit: Int = 25, containing text: String? = nil, after id: String? = nil) async throws -> (emails: [Email], state: String?) {
         let inMailbox: Email.Condition = .inMailbox(mailbox.id)
         let query: Email.QueryMethod = try Email.QueryMethod(
             try await accountID,
@@ -53,7 +53,17 @@ public class JMAPClient {
         }
         // A get may answer in any order
         let emails: [String: Email] = Dictionary(try response.decode([Email].self).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        return ids.compactMap { emails[$0] }
+        return (ids.compactMap { emails[$0] }, response.state)
+    }
+
+    /// Whether any email may have changed since a state that ``emails(in:limit:containing:after:)`` returned.
+    public func hasChangedEmails(since state: String) async throws -> Bool {
+        do {
+            let response: MethodChangesResponse = try await perform([Email.ChangesMethod(state: state, accountID: try await accountID)])
+            return !response.isEmpty
+        } catch JMAPError.method {
+            return true  // Too long ago for the server to know, or more than it wants to list
+        }
     }
 
     /// The emails with these ids, without their bodies. Ids that don't exist are left out.

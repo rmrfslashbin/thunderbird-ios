@@ -21,6 +21,7 @@ struct EmailListView: View {
 
     @Environment(\.compose) private var compose: @MainActor (OutgoingMessage) -> Void
     @Environment(\.scenePhase) private var scenePhase: ScenePhase
+    @State private var connection: Connection = .shared
     @State private var search: String = ""
     @State private var openingDraft: Email.ID?
     @State private var draftError: Error?
@@ -35,18 +36,30 @@ struct EmailListView: View {
 
     private var trimmedSearch: String { search.trimmingCharacters(in: .whitespacesAndNewlines) }
 
-    private func refresh(isAutomatic: Bool = false) async {
+    private func refresh() async {
         guard let shown, let account else { return }
         let text: String = trimmedSearch
-        await loader.load(shown, search: text, isAutomatic: isAutomatic) { limit in
-            try await account.page(of: shown.mailbox, limit: limit, containing: text.isEmpty ? nil : text)
+        await loader.load(shown, search: text) { limit, page in
+            if let page, try await !account.hasChanges(since: page) { return nil }
+            return try await account.page(of: shown.mailbox, limit: limit, containing: text.isEmpty ? nil : text)
+        }
+    }
+
+    // Keeps the newest emails' text, to open them without a connection. Files can be large, so emails with files wait.
+    private func saveBodies() async {
+        guard loader.refreshed != nil, trimmedSearch.isEmpty, connection.isUnmetered, let account, case .emails(let emails) = loader.content else { return }
+        for email in emails.prefix(Account.visibleLimit) where !email.hasAttachments {
+            guard !Task.isCancelled else { return }
+            if await !MailCache.shared.hasBody(of: email, in: account.id) {
+                _ = try? await account.body(of: email)
+            }
         }
     }
 
     private func loadOlder() async {
         guard let shown, let account else { return }
         if case .emails(let emails) = loader.content, emails.isEmpty {
-            await refresh(isAutomatic: true)  // All of them were moved, so there is nothing to continue from
+            await refresh()  // All of them were moved, so there is nothing to continue from
         }
         let text: String = trimmedSearch
         await loader.loadOlder { last in
@@ -147,6 +160,9 @@ struct EmailListView: View {
             let hidden: Set<Email.ID> = actions.hidden
             let emails: [Email] = all.filter { !hidden.contains($0.id) }
             List {
+                if let error: Error = loader.refreshError {
+                    outdated(error)
+                }
                 ForEach(emails) { email in
                     row(email)
                 }
@@ -160,6 +176,23 @@ struct EmailListView: View {
                     ContentUnavailableView("empty_mailbox", systemImage: "tray", description: Text("new_messages_will_appear"))
                 }
             }
+        }
+    }
+
+    private func outdated(_ error: Error) -> some View {
+        HStack(spacing: 12.0) {
+            VStack(alignment: .leading, spacing: 2.0) {
+                Label("mailbox_outdated", systemImage: "wifi.exclamationmark")
+                    .font(.subheadline.weight(.semibold))
+                Text(verbatim: error.message)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0.0)
+            Button("retry_button") {
+                Task { await refresh() }
+            }
+            .buttonStyle(.bordered)
         }
     }
 
@@ -224,9 +257,16 @@ struct EmailListView: View {
             .onChange(of: shown) {
                 search = ""
             }
+            .task(id: loader.refreshed) {
+                await saveBodies()
+            }
+            .onChange(of: connection.isConnected) {
+                guard connection.isConnected, loader.refreshError != nil else { return }
+                Task { await refresh() }
+            }
             .onChange(of: scenePhase) {
                 guard scenePhase == .active, let refreshed: Date = loader.refreshed, -refreshed.timeIntervalSinceNow > 30.0 else { return }
-                Task { await refresh(isAutomatic: true) }
+                Task { await refresh() }
             }
             .onChange(of: version) {
                 Task { await refresh() }
@@ -265,7 +305,6 @@ struct EmailListView: View {
                     withAnimation { actions.move(email, from: mailbox, to: .nowhere, in: account) }
                 }
             }
-            .error(Bindable(loader).refreshError)
             .error($draftError)
     }
 }
