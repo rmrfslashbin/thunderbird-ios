@@ -12,13 +12,11 @@ import SwiftUI
 struct MessagePager: View {
     /// - Parameters:
     ///   - email: The email to start with.
-    ///   - account: The account that the emails belong to.
-    ///   - mailbox: The mailbox the emails are in.
+    ///   - place: Where the emails are.
     ///   - actions: Changes the emails, and holds the list.
     ///   - loadOlder: Adds emails to the end of the list.
-    init(_ email: Email, account: Account?, mailbox: Mailbox?, actions: MailActions, loadOlder: @escaping () async -> Void) {
-        self.account = account
-        self.mailbox = mailbox
+    init(_ email: Email, place: MailPlace?, actions: MailActions, loadOlder: @escaping () async -> Void) {
+        self.place = place
         self.actions = actions
         self.loadOlder = loadOlder
         self.email = email
@@ -27,8 +25,7 @@ struct MessagePager: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion: Bool
     @State private var email: Email
     @State private var edge: Edge = .trailing
-    private let account: Account?
-    private let mailbox: Mailbox?
+    private let place: MailPlace?
     private let actions: MailActions
     private let loadOlder: () async -> Void
 
@@ -54,7 +51,7 @@ struct MessagePager: View {
     var body: some View {
         ZStack {
             VStack {  // Without a container, the reader would be replaced without the transition
-                ReadEmailView(email, account: account, mailbox: mailbox, actions: actions)
+                ReadEmailView(email, place: place, actions: actions)
             }
             .id(email.id)
             .transition(.push(from: edge))
@@ -75,9 +72,9 @@ struct MessagePager: View {
                     show(next, from: .trailing)
                 }
                 .disabled(next == nil)
-                if let account, let mailbox {
+                if let place {
                     Menu("more_button", systemImage: "ellipsis") {
-                        let buttons: MailActionButtons = MailActionButtons(actions: actions, emails: [current], mailbox: mailbox, account: account)
+                        let buttons: MailActionButtons = MailActionButtons(actions: actions, emails: [current], place: place)
                         buttons.read
                         buttons.flag
                         buttons.junk

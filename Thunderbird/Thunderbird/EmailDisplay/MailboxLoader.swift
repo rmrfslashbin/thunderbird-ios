@@ -29,6 +29,9 @@ final class MailboxLoader {
         var text: String = ""
         var filter: EmailFilter = .all
 
+        /// The text, if there is any.
+        var words: String? { text.isEmpty ? nil : text }
+
         /// Whether it finds the whole mailbox.
         var isEmpty: Bool { text.isEmpty && filter == .all }
     }
@@ -154,7 +157,7 @@ final class MailboxLoader {
             let page: EmailPage? = try await fetch(min(max(emails.count, Account.visibleLimit), Account.refreshLimit), listing.page)
             guard shown == selection, self.search == search else { return }
             if let page { show(page) }
-            refreshError = nil
+            refreshError = page?.problem.map { AccountError($0) ?? $0 }
             refreshed = .now
         } catch is CancellationError {
             // The view went away or the refresh was abandoned: nothing to report
@@ -201,7 +204,8 @@ final class MailboxLoader {
         var page: EmailPage = page
         // More were shown than were read. Keep the rest if they follow on from these, so the list doesn't jump.
         if page.hasOlder, let last: Email = page.emails.last, let index: Int = emails.firstIndex(where: { $0.id == last.id }), index + 1 < emails.count {
-            page.emails += emails[(index + 1)...]
+            let known: Set<Email.ID> = Set(page.emails.map(\.id))
+            page.emails += emails[(index + 1)...].filter { !known.contains($0.id) }
             page.hasOlder = hasOlder
         }
         listing = Listing(page)

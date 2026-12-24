@@ -112,4 +112,20 @@ import Testing
         await failing.value
         #expect(actions.emails.allSatisfy { $0.isUnread })
     }
+
+    //Expect: Sort emails by the account that they belong to.
+    @Test func grouped() {
+        let one: Account = Account("one@example.com")
+        let two: Account = Account("two@example.com")
+        let place: MailPlace = MailPlace(Mailbox("INBOX", role: .inbox), in: [one, two])
+        var emails: [Email] = [Email(id: "1"), Email(id: "1"), Email(id: "2")]
+        emails[0].accountID = two.id
+        emails[1].accountID = one.id
+        emails[2].accountID = two.id
+        #expect(place.grouped(emails).map(\.account.id) == [one.id, two.id])
+        #expect(place.grouped(emails).map(\.emails.count) == [1, 2])
+        #expect(place.commonAccount(of: emails) == nil)
+        #expect(place.commonAccount(of: [emails[0], emails[2]])?.id == two.id)
+        #expect(MailPlace(Mailbox("Sent"), in: [one]).account(of: Email())?.id == one.id)
+    }
 }

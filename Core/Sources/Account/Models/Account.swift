@@ -517,7 +517,7 @@ extension Account {
                 case .unread: conditions.append(.notKeyword("\(JMAP.Email.Keyword.seen)"))
                 case .flagged: conditions.append(.hasKeyword("\(JMAP.Email.Keyword.flagged)"))
                 }
-                var anchor: String? = email?.id
+                var anchor: String? = email?.serverID
                 if filter != .all, let received: Date = email?.received {
                     // It may have been read since, and so not be in the list anymore. The time goes on from there as well.
                     // Emails of the same second come again.
@@ -596,7 +596,7 @@ extension Account {
             }
         case .jmap:
             return try await withJMAP { client in
-                guard let message: JMAP.Email = try await client.emails([email.id]).first else {
+                guard let message: JMAP.Email = try await client.emails([email.serverID]).first else {
                     throw JMAPError.underlying(URLError(.resourceUnavailable))  // Deleted since it was listed
                 }
                 return Email(message, source: try await client.source(of: message))

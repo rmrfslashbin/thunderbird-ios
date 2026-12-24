@@ -9,14 +9,14 @@ import SwiftUI
 struct EmailListView: View {
     /// - Parameters:
     ///   - shown: The mailbox to show; `nil` when there are no accounts.
-    ///   - account: The account that the mailbox belongs to.
+    ///   - place: Where its emails are.
     ///   - actions: Changes emails, and holds the list.
     ///   - version: Changes when a message was sent or saved, which can add one here.
-    init(shown: MailboxSelection?, account: Account?, actions: MailActions, version: Int = 0) {
+    init(shown: MailboxSelection?, place: MailPlace?, actions: MailActions, version: Int = 0) {
         self.actions = actions
         self.version = version
         self.shown = shown
-        self.account = account
+        self.place = place
     }
 
     @Environment(\.compose) private var compose: @MainActor (OutgoingMessage) -> Void
@@ -34,7 +34,9 @@ struct EmailListView: View {
     private let actions: MailActions
     private let version: Int
     private let shown: MailboxSelection?
-    private let account: Account?
+    private let place: MailPlace?
+
+    private var isAllInboxes: Bool { shown?.accountID == .allInboxes }
 
     private var loader: MailboxLoader { actions.loader }
 
@@ -51,19 +53,23 @@ struct EmailListView: View {
     private var trimmedSearch: String { search.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     private func refresh() async {
-        guard let shown, let account else { return }
+        guard let shown, let place, let account: Account = place.accounts.first else { return }
         let search: MailboxLoader.Search = criteria
         await loader.load(shown, search: search) { limit, page in
+            if isAllInboxes {
+                return try await place.accounts.inboxPage(limit: limit, containing: search.words, filter: search.filter, known: page?.emails ?? [])
+            }
             if let page, try await !account.hasChanges(since: page) { return nil }
-            return try await account.page(of: shown.mailbox, limit: limit, containing: search.text.isEmpty ? nil : search.text, filter: search.filter)
+            return try await account.page(of: shown.mailbox, limit: limit, containing: search.words, filter: search.filter)
         }
     }
 
     // Keeps the newest emails' text, to open them without a connection. Files can be large, so emails with files wait.
     private func saveBodies() async {
-        guard loader.refreshed != nil, criteria.isEmpty, connection.isUnmetered, let account, case .emails(let emails) = loader.content else { return }
+        guard loader.refreshed != nil, criteria.isEmpty, connection.isUnmetered, let place, case .emails(let emails) = loader.content else { return }
         for email in emails.prefix(Account.visibleLimit) where !email.hasAttachments {
             guard !Task.isCancelled else { return }
+            guard let account: Account = place.account(of: email) else { continue }
             if await !MailCache.shared.hasBody(of: email, in: account.id) {
                 _ = try? await account.body(of: email)
             }
@@ -71,18 +77,21 @@ struct EmailListView: View {
     }
 
     private func loadOlder() async {
-        guard let shown, let account else { return }
+        guard let shown, let place, let account: Account = place.accounts.first else { return }
         if case .emails(let emails) = loader.content, emails.isEmpty {
             await refresh()  // All of them were moved, so there is nothing to continue from
         }
         let search: MailboxLoader.Search = criteria
         await loader.loadOlder { last in
-            try await account.page(of: shown.mailbox, containing: search.text.isEmpty ? nil : search.text, filter: search.filter, after: last)
+            if isAllInboxes, case .emails(let emails) = loader.content {
+                return try await place.accounts.olderInboxPage(containing: search.words, filter: search.filter, after: emails)
+            }
+            return try await account.page(of: shown.mailbox, containing: search.words, filter: search.filter, after: last)
         }
     }
 
     private func open(draft email: Email) {
-        guard let account, openingDraft == nil else { return }
+        guard let account: Account = place?.account(of: email), openingDraft == nil else { return }
         openingDraft = email.id
         Task {
             do {
@@ -95,8 +104,8 @@ struct EmailListView: View {
     }
 
     @ViewBuilder private func row(_ email: Email) -> some View {
-        if let account, let mailbox: Mailbox = shown?.mailbox {
-            let buttons: MailActionButtons = MailActionButtons(actions: actions, emails: [email], mailbox: mailbox, account: account)
+        if let place {
+            let buttons: MailActionButtons = MailActionButtons(actions: actions, emails: [email], place: place)
             link(email)
                 .swipeActions(edge: .leading) {
                     buttons.read
@@ -139,7 +148,7 @@ struct EmailListView: View {
             }
         } else {
             NavigationLink(destination: {
-                MessagePager(email, account: account, mailbox: shown?.mailbox, actions: actions, loadOlder: loadOlder)
+                MessagePager(email, place: place, actions: actions, loadOlder: loadOlder)
             }) {
                 EmailCellView(email: email)
             }
@@ -264,7 +273,9 @@ struct EmailListView: View {
     }
 
     private var title: String {
-        isSelecting ? String(localized: "selected_title \(chosen.count)") : shown?.mailbox.displayName ?? ""
+
+        if isSelecting { return String(localized: "selected_title \(chosen.count)") }
+        return isAllInboxes ? String(localized: "all_inboxes") : shown?.mailbox.displayName ?? ""
     }
 
     private func stopSelecting() {
@@ -274,7 +285,7 @@ struct EmailListView: View {
         }
     }
 
-    @ToolbarContentBuilder private func toolbar(_ account: Account, _ mailbox: Mailbox) -> some ToolbarContent {
+    @ToolbarContentBuilder private func toolbar(_ place: MailPlace) -> some ToolbarContent {
         #if os(iOS)
         ToolbarItem(placement: .primaryAction) {
             if isSelecting {
@@ -300,7 +311,7 @@ struct EmailListView: View {
                 }
             }
             ToolbarItemGroup(placement: .bottom) {
-                let buttons: MailActionButtons = MailActionButtons(actions: actions, emails: chosen, mailbox: mailbox, account: account, done: stopSelecting)
+                let buttons: MailActionButtons = MailActionButtons(actions: actions, emails: chosen, place: place, done: stopSelecting)
                 Group {
                     buttons.read
                     Spacer()
@@ -309,6 +320,7 @@ struct EmailListView: View {
                     buttons.archive
                     Spacer()
                     Button("move_button", systemImage: "folder") { moving = Chosen(emails: chosen) }
+                        .disabled(place.commonAccount(of: chosen) == nil)  // Accounts have different mailboxes
                     Spacer()
                     buttons.junk
                     Spacer()
@@ -328,7 +340,7 @@ struct EmailListView: View {
                 .accessibilityValue(filter == .all ? "filter_all" : filter == .unread ? "filter_unread" : "filter_flagged")
                 Spacer()
                 Button("compose_title", systemImage: "square.and.pencil") {
-                    compose(OutgoingMessage(from: account))
+                    if let account: Account = place.accounts.first { compose(OutgoingMessage(from: account)) }
                 }
             }
         }
@@ -373,8 +385,8 @@ struct EmailListView: View {
                 Task { await refresh() }
             }
             .toolbar {
-                if let account, let mailbox: Mailbox = shown?.mailbox {
-                    toolbar(account, mailbox)
+                if let place {
+                    toolbar(place)
                 }
             }
             .safeAreaInset(edge: .bottom) {
@@ -382,17 +394,16 @@ struct EmailListView: View {
             }
             .animation(.default, value: actions.pending?.id)
             .sheet(item: $moving) { chosen in
-                if let account, let mailbox: Mailbox = shown?.mailbox {
-                    MovePicker(account: account, current: mailbox) { target in
-                        withAnimation { actions.move(chosen.emails, from: mailbox, to: .mailbox(target), in: account) }
+                if let place, let account: Account = place.commonAccount(of: chosen.emails) {
+                    MovePicker(account: account, current: place.mailbox) { target in
+                        withAnimation { actions.move(chosen.emails, from: place, to: .mailbox(target)) }
                         stopSelecting()
                     }
                 }
             }
             .confirmationDialog("mark_all_read_title", isPresented: $isMarkingAll, titleVisibility: .visible) {
                 Button("mark_all_read_button") {
-                    guard let account, let mailbox: Mailbox = shown?.mailbox else { return }
-                    actions.markAllRead(in: mailbox, of: account)
+                    if let place { actions.markAllRead(in: place) }
                 }
             }
             .confirmationDialog(
@@ -404,8 +415,8 @@ struct EmailListView: View {
                 }, titleVisibility: .visible, presenting: deleting
             ) { chosen in
                 Button("delete_button", role: .destructive) {
-                    guard let account, let mailbox: Mailbox = shown?.mailbox else { return }
-                    withAnimation { actions.move(chosen.emails, from: mailbox, to: .nowhere, in: account) }
+                    guard let place else { return }
+                    withAnimation { actions.move(chosen.emails, from: place, to: .nowhere) }
                     stopSelecting()
                 }
             }

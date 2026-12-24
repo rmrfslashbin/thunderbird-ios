@@ -39,7 +39,12 @@ public struct Email: CustomStringConvertible, Identifiable, Sendable {
     public let uid: UID?
     public let mailboxName: String?  // IMAP mailbox the email was fetched from; `uid` is only unique within it
     public let uidValidity: UIDValidity?  // That mailbox's UIDVALIDITY when fetched; `uid` is stale once it changes
-    public let id: String  // IMAP message ID
+    /// The account it belongs to, if it is shown together with those of other accounts.
+    public var accountID: UUID?
+    /// What the server knows it by, which another account can use for something else.
+    let serverID: String
+
+    public var id: String { accountID.map { "\($0)/\(serverID)" } ?? serverID }
 
     /// Creates a new Email instance with the specified properties.
     ///
@@ -114,7 +119,7 @@ public struct Email: CustomStringConvertible, Identifiable, Sendable {
         self.uid = uid
         self.mailboxName = mailboxName
         self.uidValidity = uidValidity
-        self.id = id ?? UUID().uuidString(1)
+        serverID = id ?? UUID().uuidString(1)
     }
 
     /// Required for `CustomStringConvertible` conformance.
@@ -431,6 +436,8 @@ public struct EmailPage: Sendable {
     public var hasOlder: Bool
     /// What ``Account/hasChanges(since:)`` compares; `nil` if the server has no such thing.
     public var state: String?
+    /// Why some of the emails may be out of date, if one of several accounts couldn't be read.
+    public var problem: Error?
 
     public init(emails: [Email] = [], hasOlder: Bool = false, state: String? = nil) {
         self.state = state
