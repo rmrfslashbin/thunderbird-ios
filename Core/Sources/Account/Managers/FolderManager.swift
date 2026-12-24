@@ -65,7 +65,7 @@ public final class FolderManager {
         if let pathSeparator: Character = mailboxes.lazy.compactMap(\.pathSeparator).first {
             self.pathSeparator = pathSeparator
         }
-        folders = Self.tree(from: mailboxes, separator: pathSeparator)
+        folders = account.emailProtocol == .jmap ? Self.treeByParent(mailboxes) : Self.tree(from: mailboxes, separator: pathSeparator)
     }
 
     /// Arrange a flat list of mailboxes into a tree of folders, by splitting each mailbox's name into path levels.
@@ -90,6 +90,29 @@ public final class FolderManager {
             separator: separator,
             parentPath: ""
         )
+    }
+
+    /// Builds the tree of JMAP mailboxes, whose names can hold any character. One whose parent isn't listed is at the top.
+    static func treeByParent(_ mailboxes: [Mailbox]) -> [Folder] {
+        let ids: Set<String> = Set(mailboxes.map(\.id))
+        let children: [String: [Mailbox]] = Dictionary(grouping: mailboxes) { mailbox in
+            mailbox.parentID.flatMap { ids.contains($0) ? $0 : nil } ?? ""
+        }
+        func folders(in parentID: String, names: [String]) -> [Folder] {
+            (children[parentID] ?? []).map { mailbox in
+                let path: [String] = names + [mailbox.name]
+                return Folder(
+                    name: mailbox.name,
+                    path: path.joined(separator: "/"),
+                    unreadEmails: mailbox.unreadEmails,
+                    totalEmails: mailbox.totalEmails,
+                    id: mailbox.id,
+                    mailbox: mailbox,
+                    subfolders: folders(in: mailbox.id, names: path)
+                )
+            }
+        }
+        return folders(in: "", names: [])
     }
 
     // Folders for one level of the tree: one for each distinct first level among the paths, in first-seen order

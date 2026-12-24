@@ -57,6 +57,8 @@ private extension IMAPError {
 private extension JMAPError {
     var text: String {
         switch self {
+        case .sessionNotFound: String(localized: "error_no_jmap")
+        case .underlying(URLError.resourceUnavailable): String(localized: "error_no_message")
         case .underlying(let error): error.message
         case .method, .request, .set: String(localized: "error_other \(description)")
         }

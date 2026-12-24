@@ -2,6 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
+import Foundation
+
 /// ``JMAPClient`` throws `JMAPError`.
 public enum JMAPError: Error, CustomStringConvertible, Equatable {
     case method(_ error: MethodError)
@@ -9,6 +11,12 @@ public enum JMAPError: Error, CustomStringConvertible, Equatable {
     case set(_ error: SetError)
     /// Wrap HTTP and other underlying system errors.
     case underlying(_ error: Error)
+
+    /// The server didn't accept the password or token.
+    public static var signInRefused: Self { .underlying(URLError(.userAuthenticationRequired)) }
+
+    /// The server doesn't offer JMAP.
+    public static var sessionNotFound: Self { .underlying(URLError(.fileDoesNotExist)) }
 
     // Convenience convert any Error to `JMAPError`
     init(_ error: Error) {

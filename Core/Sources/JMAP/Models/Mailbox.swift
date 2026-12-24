@@ -109,6 +109,27 @@ public struct Mailbox: CustomStringConvertible, Decodable, Equatable, Hashable, 
         self.id = id ?? "NOID"  // Non-empty, client-provided temporary ID: https://jmap.io/spec/rfc8620/#section-5.3-3.3.1
     }
 
+    // MARK: Decodable
+    public init(from decoder: any Decoder) throws {
+        let container: KeyedDecodingContainer<Key> = try decoder.container(keyedBy: Key.self)
+        id = try container.decode(String.self, forKey: .id)
+        name = try container.decode(String.self, forKey: .name)
+        parentID = try container.decodeIfPresent(String.self, forKey: .parentId)
+        // Servers have more roles than the ones used here, such as "snoozed"
+        role = try container.decodeIfPresent(String.self, forKey: .role).flatMap { Role(rawValue: $0.lowercased()) }
+        sortOrder = try container.decodeIfPresent(Int.self, forKey: .sortOrder) ?? 0
+        totalEmails = try container.decodeIfPresent(Int.self, forKey: .totalEmails) ?? 0
+        totalThreads = try container.decodeIfPresent(Int.self, forKey: .totalThreads) ?? 0
+        unreadEmails = try container.decodeIfPresent(Int.self, forKey: .unreadEmails) ?? 0
+        unreadThreads = try container.decodeIfPresent(Int.self, forKey: .unreadThreads) ?? 0
+        isSubscribed = try container.decodeIfPresent(Bool.self, forKey: .isSubscribed) ?? true
+        myRights = try container.decodeIfPresent(Rights.self, forKey: .myRights) ?? Rights()
+    }
+
+    private enum Key: CodingKey {
+        case id, name, parentId, role, sortOrder, totalEmails, totalThreads, unreadEmails, unreadThreads, isSubscribed, myRights
+    }
+
     let myRights: Rights
 
     /// Required for `CustomStringConvertible` conformance.

@@ -49,7 +49,7 @@ public final class MailboxManager {
     /// - Returns: An array of emails returned by the service, or an empty array if there is an error.
     public func emails(in mailbox: Mailbox) async -> [Email] {
         do {
-            return try await account.emails(inMailbox: mailbox)
+            return try await account.emails(in: mailbox)
         } catch {
             self.error = AccountError(error)
             return []

@@ -28,7 +28,7 @@ struct URLRequestTests {
 
     @Test func jmapSession() throws {
         let request: URLRequest = try .jmapSession(host: url.host()!, authorization: .bearer("fmu1-1e911257e86b1f194daa-0-a89faae5c11f"))
-        #expect(request.url?.absoluteString == "https://api.example.com/jmap/session")
+        #expect(request.url?.absoluteString == "https://api.example.com/.well-known/jmap")
         #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer fmu1-1e911257e86b1f194daa-0-a89faae5c11f")
         #expect(request.httpMethod == "GET")
     }

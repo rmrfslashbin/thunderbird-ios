@@ -47,7 +47,7 @@ struct MailboxSelection: Hashable {
     /// Whether two selections name the same mailbox, even if its counts changed or its `id` was made at another time.
     func isSame(as other: Self?) -> Bool {
         guard let other, accountID == other.accountID else { return false }
-        return mailbox.role == .inbox && other.mailbox.role == .inbox || mailbox.name == other.mailbox.name
+        return mailbox.role == .inbox && other.mailbox.role == .inbox || mailbox.name == other.mailbox.name && mailbox.parentID == other.mailbox.parentID
     }
 }
 

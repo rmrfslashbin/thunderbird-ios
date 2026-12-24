@@ -3,6 +3,7 @@
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
 @testable import Autoconfiguration
+import Foundation
 import Testing
 
 struct DNSResolverTests {
@@ -169,5 +170,27 @@ struct DNSResolverTests {
 
         // Assert
         #expect(actual > 0)
+    }
+}
+
+struct FirstResultTests {
+    //Expect: Stop waiting.
+    //Case: When an operation takes too long and can't be cancelled.
+    @Test func firstResult_stopsWaiting() async {
+        let start: ContinuousClock.Instant = .now
+        await #expect(throws: URLError(.timedOut)) {
+            try await firstResult(within: .milliseconds(50)) {
+                await withCheckedContinuation { continuation in
+                    DispatchQueue.global().asyncAfter(deadline: .now() + 2.0) { continuation.resume() }
+                }
+            }
+        }
+        #expect(ContinuousClock.now - start < .seconds(1))
+    }
+
+    //Expect: Pass on the result or the error.
+    @Test func firstResult_returnsResult() async throws {
+        #expect(try await firstResult(within: .seconds(5)) { 1 } == 1)
+        await #expect(throws: URLError(.badURL)) { try await firstResult(within: .seconds(5)) { throw URLError(.badURL) } }
     }
 }

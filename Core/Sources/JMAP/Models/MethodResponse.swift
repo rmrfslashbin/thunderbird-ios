@@ -23,7 +23,7 @@ public struct MethodGetResponse: MethodResponse {
     }
 
     public func decode<T>(_ type: T.Type) throws -> T where T: Decodable {
-        try JSONDecoder(date: .iso8601).decode(type, from: data)
+        try JSONDecoder(date: .jmap).decode(type, from: data)
     }
 
     // MARK: MethodResponse
@@ -34,9 +34,9 @@ public struct MethodGetResponse: MethodResponse {
 public struct MethodQueryResponse: MethodResponse {
     public let ids: [String]
     public let position: Int
-    public let total: Int
+    public let total: Int?  // Only if the query asked for it
 
-    init(_ name: String, ids: [String], position: Int, total: Int, id: UUID) {
+    init(_ name: String, ids: [String], position: Int, total: Int?, id: UUID) {
         self.name = name
         self.ids = ids
         self.position = position

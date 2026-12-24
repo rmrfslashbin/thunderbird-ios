@@ -7,7 +7,7 @@ import Foundation
 /// Extends `URL` with constructors for the JMAP Session endpoint and a generic HTTPS URL builder.
 extension URL {
 
-    /// Constructs the `Session` endpoint URL (`/jmap/session`) for the given host and optional port.
+    /// Constructs the `Session` endpoint URL (`/.well-known/jmap`, which redirects to the session) for the given host and optional port.
     ///
     /// All other JMAP endpoints and templates are discovered via the Session resource.
     /// - Parameters:
@@ -16,7 +16,7 @@ extension URL {
     /// - Returns: The Session endpoint URL.
     /// - Throws: ``URLError`` if the host is empty or the URL cannot be formed.
     public static func jmapSession(host: String, port: Int? = nil) throws -> Self {
-        try jmap(host: host, port: port, path: "jmap/session")
+        try jmap(host: host, port: port, path: ".well-known/jmap")
     }
 
     /// Builds an HTTPS URL from host, optional port, and path.

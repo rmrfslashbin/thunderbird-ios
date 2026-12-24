@@ -32,7 +32,16 @@ struct AccountView: View {
 
     private func signIn() async throws {
         let authorization: Authorization? = account.authenticationType == .password ? .basic(user: account.emailAddress?.value ?? "", password: password) : nil
-        try await account.verify(authorization)
+        var account: Account = account
+        do {
+            try await account.verify(authorization)
+        } catch {
+            // Some providers take the app password they issue for IMAP, but not for JMAP. Whoever chose JMAP sees the error.
+            guard account.emailProtocol == .jmap, account.server(.imap) != nil, path == [.signIn], !Task.isCancelled else { throw error }
+            account.servers.removeAll { $0.serverProtocol == .jmap }
+            guard (try? await account.verify(authorization)) != nil else { throw error }
+        }
+        account.servers.removeAll { $0.hostname.isEmpty }  // Left empty because the other protocol was chosen
         try Task.checkCancellation()  // Closed while signing in; don't add the account after all
         if let authorization {
             account.authorization = authorization

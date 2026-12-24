@@ -177,7 +177,8 @@ extension Email {
     /// Initializes an Email instance from a JMAP email.
     ///
     /// - Parameter email: The JMAP email to convert.
-    init(_ email: JMAP.Email) {
+    /// - Parameter source: The email as it was sent, for its body.
+    init(_ email: JMAP.Email, source: Data? = nil) {
         self.init(
             from: email.from ?? [],
             sender: email.sender ?? [],
@@ -191,7 +192,7 @@ extension Email {
             threadID: [email.threadID],
             inReplyTo: email.inReplyTo ?? [],
             subject: email.subject,
-            body: try? EmailBody(email: email),
+            body: source.flatMap { try? EmailBody(body: try MIME.Body($0)) },
             flags: email.flags,
             hasAttachments: email.hasAttachment,
             preview: email.preview,
