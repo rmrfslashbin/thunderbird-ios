@@ -18,6 +18,8 @@ final class NotificationSignIn {
     enum Failure: Error {
         /// There is no sign-in, or it has ended.
         case signedOut
+        /// iOS closed the page itself, as it does when it hasn't linked this app to the site.
+        case closedBySystem
         /// The page returned something that doesn't belong to this sign-in.
         case unexpectedAnswer
     }
@@ -94,10 +96,22 @@ final class NotificationSignIn {
         let pkce: OAuth2.PKCE = OAuth2.PKCE()
         let state: String = UUID().uuidString
         let page: URL = Self.configuration.authURL(pkce: pkce).appending(queryItems: [URLQueryItem(name: "state", value: state)])
-        let answer: URL = try await session.authenticate(
-            using: page, callback: .https(host: Self.callback.host, path: Self.callback.path), additionalHeaderFields: [:])
+        let start: ContinuousClock.Instant = .now
+        let answer: URL
+        do {
+            answer = try await session.authenticate(
+                using: page, callback: .https(host: Self.callback.host, path: Self.callback.path), additionalHeaderFields: [:])
+        } catch {
+            throw Self.reason(error, after: .now - start)
+        }
         let code: String = try Self.code(answer, state: state)
         tokens = Tokens(try await send(Self.request(Self.configuration.tokenURL(code, pkce: pkce))))
+    }
+
+    /// iOS reports the same error when someone cancels and when it closes the page itself. Nobody cancels within a second.
+    static func reason(_ error: Error, after duration: Duration) -> Error {
+        guard (error as? ASWebAuthenticationSessionError)?.code == .canceledLogin, duration < .seconds(1) else { return error }
+        return Failure.closedBySystem
     }
 
     func signOut() {

@@ -3,6 +3,7 @@
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
 #if os(iOS)
+import AuthenticationServices
 import Core
 import Foundation
 import Testing
@@ -78,6 +79,14 @@ import Testing
         if !keeps { #expect(try await signIn.token() == "old") }
         #expect(signIn.tokens != nil)
         signIn.signOut()
+    }
+
+    //Expect: Tell a page that iOS closed from one that someone cancelled, and leave other errors alone.
+    @Test func reason() {
+        let cancelled: Error = ASWebAuthenticationSessionError(.canceledLogin)
+        #expect(NotificationSignIn.reason(cancelled, after: .milliseconds(100)) as? NotificationSignIn.Failure == .closedBySystem)
+        #expect((NotificationSignIn.reason(cancelled, after: .seconds(3)) as? ASWebAuthenticationSessionError)?.code == .canceledLogin)
+        #expect(NotificationSignIn.reason(URLError(.timedOut), after: .milliseconds(100)) is URLError)
     }
 
     //Expect: Accept a code only if it answers this sign-in.
