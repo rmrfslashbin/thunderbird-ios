@@ -168,6 +168,15 @@ final class MailActions {
         }
     }
 
+    /// Marks an email that was opened as read, in the list and on the server.
+    /// - Returns: The email as read, for whoever holds a copy of its own.
+    func read(_ email: Email, in place: MailPlace) -> Email {
+        set(.seen, true, for: [email], in: place)
+        var email: Email = email
+        email.set(.seen, true)
+        return email
+    }
+
     /// Marks everything in the mailbox as read, also what isn't in the list yet.
     func markAllRead(in place: MailPlace) {
         set(.seen, true, for: Set(emails.filter(\.isUnread).map(\.id))) {

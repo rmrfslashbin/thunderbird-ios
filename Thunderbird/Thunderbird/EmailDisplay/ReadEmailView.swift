@@ -41,12 +41,8 @@ struct ReadEmailView: View {
         phase = .loading
         do {
             if let account {
-                let wasUnread: Bool = email.isUnread
                 email.body = try await account.body(of: email)
-                if let actions, let place, wasUnread || email.isUnread {
-                    actions.set(.seen, true, for: [email], in: place)  // First, because it leaves out emails that are read
-                    email.set(.seen, true)
-                }
+                if let actions, let place { email = actions.read(email, in: place) }
             }
             phase = .loaded
         } catch is CancellationError {
