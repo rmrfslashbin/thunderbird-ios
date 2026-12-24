@@ -65,7 +65,7 @@ public final class FolderManager {
         if let pathSeparator: Character = mailboxes.lazy.compactMap(\.pathSeparator).first {
             self.pathSeparator = pathSeparator
         }
-        folders = account.emailProtocol == .jmap ? Self.treeByParent(mailboxes) : Self.tree(from: mailboxes, separator: pathSeparator)
+        folders = account.emailProtocol == .jmap ? Self.treeByParent(mailboxes) : Self.tree(from: mailboxes, separator: pathSeparator, maxDepth: .max)
     }
 
     /// Arrange a flat list of mailboxes into a tree of folders, by splitting each mailbox's name into path levels.

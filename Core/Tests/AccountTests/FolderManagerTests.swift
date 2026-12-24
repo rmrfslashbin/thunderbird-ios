@@ -215,7 +215,7 @@ struct FolderManagerTests {
         // Arrange
         let manager: FolderManager = FolderManager(account: Account("alice@example.com"))
         let input: [Mailbox] = mailboxes("INBOX", "A", "A/B", "A/B/C", "A/B/C/D", "Sent")
-        let expected = ["INBOX", "A", "  B", "    C", "    C/D", "Sent"]
+        let expected = ["INBOX", "A", "  B", "    C", "      D", "Sent"]
 
         // Act
         await manager.refreshFolders(mailboxes: input)

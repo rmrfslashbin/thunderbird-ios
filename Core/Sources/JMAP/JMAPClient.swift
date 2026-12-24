@@ -176,17 +176,14 @@ public class JMAPClient {
     @discardableResult public func create(mailbox: Mailbox) async throws -> MethodSetResponse? {
         let accountID: String = try await accountID
         logger?.info("Creating \"\(mailbox.name)\" mailbox…")
+        var properties: [String: Any] = ["name": mailbox.name, "isSubscribed": mailbox.isSubscribed]
+        if let parentID: String = mailbox.parentID { properties["parentId"] = parentID }
         return try await set(
             [
                 Mailbox.SetMethod(
                     accountID,
                     actions: [
-                        .create([
-                            mailbox.id: [
-                                "name": mailbox.name,
-                                "isSubscribed": mailbox.isSubscribed
-                            ]
-                        ])
+                        .create([mailbox.id: properties])
                     ])
             ])
     }

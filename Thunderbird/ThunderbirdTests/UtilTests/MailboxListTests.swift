@@ -13,9 +13,18 @@ import Testing
             let mailbox: Mailbox = Mailbox(name, role: role)
             return Folder(name: name, path: name, unreadEmails: 0, totalEmails: 0, id: name, mailbox: mailbox, subfolders: subfolders)
         }
-        let rows: [MailboxRow] = MailboxRow.rows([
+        let folders: [Folder] = [
             folder("Trash", role: .trash), folder("work 10"), folder("Work 2", subfolders: [folder("Zeta"), folder("Alpha")]), folder("INBOX", role: .inbox)
-        ])
+        ]
+        let defaults: UserDefaults = UserDefaults(suiteName: "MailboxListTests")!
+        defer { defaults.removePersistentDomain(forName: "MailboxListTests") }
+        let (id, expansion): (UUID, FolderExpansion) = (UUID(), FolderExpansion(defaults))
+        #expect(MailboxRow.rows(folders, in: id, expansion: expansion).map(\.name) == ["Inbox", "Trash", "Work 2", "work 10"])
+        #expect(MailboxRow.rows(folders, in: id, expansion: expansion).map(\.isExpanded) == [nil, nil, false, nil])
+        expansion.toggle("\(id)/Work 2")
+        #expect(FolderExpansion(defaults).isExpanded("\(id)/Work 2"))
+        #expect(!expansion.isExpanded("\(UUID())/Work 2"))
+        let rows: [MailboxRow] = MailboxRow.rows(folders, in: id, expansion: expansion)
         #expect(rows.map(\.name) == ["Inbox", "Trash", "Work 2", "Alpha", "Zeta", "work 10"])
         #expect(rows.map(\.depth) == [0, 0, 0, 1, 1, 0])
         #expect(rows.map(\.systemImage) == ["tray", "trash", "folder", "folder", "folder", "folder"])

@@ -80,7 +80,7 @@ final class MailActions {
         let reference: EmailReference = EmailReference(email, in: account)
         move(email.id, to: destination) {
             switch destination {
-            case .archive: try await account.move([reference], from: mailbox, to: .archive)
+            case .archive: try await account.archive(email, from: mailbox)
             case .trash: try await account.move([reference], from: mailbox, to: .trash)
             case .mailbox(let target): try await account.move([reference], from: mailbox, to: target)
             case .nowhere: try await account.delete(reference)
@@ -255,20 +255,16 @@ struct MovePicker: View {
         NavigationStack {
             List {
                 if let manager {
-                    ForEach(MailboxRow.rows(manager.folders)) { row in
-                        if let mailbox: Mailbox = row.folder.mailbox, !isCurrent(mailbox), mailbox.rights.mayAddItems {
-                            Button {
-                                dismiss()
-                                select(mailbox)
-                            } label: {
-                                MailboxRowView(row: row, showsCount: false)
-                                    .contentShape(.rect)
-                            }
-                            .buttonStyle(.plain)
-                        } else {
-                            MailboxRowView(row: row, showsCount: false)
-                                .foregroundStyle(.tertiary)
-                        }
+                    ForEach(MailboxRow.rows(manager.folders, in: account.id)) { row in
+                        let mailbox: Mailbox? = row.folder.mailbox.flatMap { isCurrent($0) || !$0.rights.mayAddItems ? nil : $0 }
+                        MailboxRowView(
+                            row: row, showsCount: false,
+                            select: mailbox.map { mailbox in
+                                {
+                                    dismiss()
+                                    select(mailbox)
+                                }
+                            })
                     }
                 }
             }
@@ -322,7 +318,7 @@ struct MailActionButtons {
     }
 
     @MainActor @ViewBuilder var archive: some View {
-        if ![.archive, .drafts, .trash].contains(mailbox.role) {
+        if !mailbox.isArchive, ![.drafts, .trash].contains(mailbox.role) {
             Button("archive_button", systemImage: "archivebox") {
                 withAnimation { actions.move(email, from: mailbox, to: .archive, in: account) }
             }
