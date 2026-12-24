@@ -122,7 +122,7 @@ struct EmailListView: View {
             }
         } else {
             NavigationLink(destination: {
-                ReadEmailView(email, account: account, mailbox: shown?.mailbox, actions: actions)
+                MessagePager(email, account: account, mailbox: shown?.mailbox, actions: actions, loadOlder: loadOlder)
             }) {
                 EmailCellView(email: email)
             }
@@ -156,9 +156,8 @@ struct EmailListView: View {
                     .prominentButton()
                 }
             }
-        case .emails(let all):
-            let hidden: Set<Email.ID> = actions.hidden
-            let emails: [Email] = all.filter { !hidden.contains($0.id) }
+        case .emails:
+            let emails: [Email] = actions.emails
             List {
                 if let error: Error = loader.refreshError {
                     outdated(error)

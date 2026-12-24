@@ -58,6 +58,8 @@
 "more_button" = "More";
 "move_button" = "Move";
 "move_title" = "Move To";
+"next_email_button" = "Next Message";
+"previous_email_button" = "Previous Message";
 "trash_button" = "Move to Trash";
 "undo_archived" = "Archived";
 "undo_button" = "Undo";

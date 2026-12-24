@@ -77,4 +77,18 @@ import Testing
         await actions.set(.seen, true, for: "1") {}.value
         #expect(actions.flags(of: Email(id: "1")) == [.seen])
     }
+
+    //Expect: Step through the list in both directions, stop at its ends, and skip an email that is being moved.
+    @Test func email_after() async {
+        let loader: MailboxLoader = MailboxLoader()
+        await loader.load(MailboxSelection(accountID: UUID(), mailbox: Mailbox("INBOX", role: .inbox))) { _, _ in EmailPage(emails: ["1", "2", "3"].map { Email(id: $0) }) }
+        let actions: MailActions = MailActions(loader, delay: .seconds(60))
+        #expect(actions.email(1, after: Email(id: "1"))?.id == "2")
+        #expect(actions.email(-1, after: Email(id: "2"))?.id == "1")
+        #expect(actions.email(1, after: Email(id: "3")) == nil)
+        #expect(actions.email(-1, after: Email(id: "1")) == nil)
+        #expect(actions.email(1, after: Email(id: "gone")) == nil)
+        actions.move("2", to: .archive) {}
+        #expect(actions.email(1, after: Email(id: "1"))?.id == "3")
+    }
 }
