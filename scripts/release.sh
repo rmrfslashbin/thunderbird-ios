@@ -45,6 +45,10 @@ xcodebuild archive -workspace Thunderbird.xcworkspace -scheme Thunderbird -confi
   -clonedSourcePackagesDirPath build/packages -disableAutomaticPackageResolution -allowProvisioningUpdates -quiet \
   CODE_SIGN_STYLE=Automatic CODE_SIGN_IDENTITY="Apple Development" DEVELOPMENT_TEAM="$team" CURRENT_PROJECT_VERSION="$build"
 
+if [[ "$dest" == upload && ( "$(git rev-parse --short HEAD)" != "$commit" || -n "$(git status --porcelain)" ) ]]; then
+  echo "The checkout changed while it was being archived. Nothing was uploaded; run this again." >&2; exit 1
+fi
+
 cat > "$out/ExportOptions.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -66,7 +70,7 @@ xcodebuild -exportArchive -archivePath "$out/Mail.xcarchive" -exportPath "$out/$
 if [[ "$dest" == export ]]; then
   echo "Dry run: $(echo "$out"/export/*.ipa) (build $build, not uploaded, not tagged)"; exit 0
 fi
-git tag -a "mail/b$build" -m "Underveil Mail build $build" HEAD
+git tag -a "mail/b$build" -m "Underveil Mail build $build" "$commit"  # Not HEAD, which may have moved on during the upload
 git push -q origin "mail/b$build"
 echo "Uploaded build $build ($commit) and tagged it mail/b$build. Waiting for TestFlight…"
 
