@@ -183,8 +183,6 @@ extension JMAPError {
     /// Error indicating the provided configuration is not for a JMAP server.
     public static var serverProtocolMismatch: Self { .underlying(URLError(.unsupportedURL)) }
 
-    /// Error indicating that the JMAP session could not be found.
-    public static var sessionNotFound: Self { .underlying(URLError(.fileDoesNotExist)) }
 }
 
 /// Extends `JMAP.Server` for creating a JMAP server from a generic `Server`.
@@ -199,7 +197,18 @@ extension JMAP.Server {
         guard server.serverProtocol == .jmap else {
             throw JMAPError.serverProtocolMismatch
         }
-        self.init(authorization: .bearer(authorization.rawValue), host: server.hostname, port: server.port)
+        self.init(authorization: JMAP.Authorization(authorization, username: server.username), host: server.hostname, port: server.port)
+    }
+}
+
+extension JMAP.Authorization {
+    /// - Parameter username: The name the server knows the user by, if it isn't the email address.
+    init?(_ authorization: Authorization, username: String) {
+        switch authorization {
+        case .basic(let user, let password): self = .basic(username.isEmpty ? user : username, password)
+        case .oauth(_, let token, _): self = .bearer(token.value)
+        case .none: return nil
+        }
     }
 }
 

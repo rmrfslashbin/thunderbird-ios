@@ -189,7 +189,7 @@ extension Account {
             guard let emailAddress else {
                 throw AccountError.emailAddressNotFound
             }
-            let autoconfig: (ClientConfig, Source) = try await URLSession.shared.autoconfig(emailAddress.value)
+            let autoconfig: (ClientConfig, Source) = try await URLSession.lookup.autoconfig(emailAddress.value)
             var account: Self = Self(
                 id: id,
                 name: emailAddress.value,
@@ -208,51 +208,55 @@ extension Account {
 
 /// Adds support for configuring accounts specifically for JMAP and Fastmail.
 extension Account {
-    /// Configure a new account to use JMAP if email address uses Fastmail.
+    /// Finds the servers for the account's address: JMAP where the provider offers it, and IMAP and SMTP.
     ///
-    /// - Parameter emailAddress: The email address string to configure.
-    /// - Throws: An error if configuration fails or email address is not supported.
-    /// - Returns: A configured `Account` instance for JMAP.
-    public static func jmapConfigured(_ emailAddress: String) async throws -> Self {
-        try await jmapConfigured(EmailAddress(emailAddress))
-    }
-
-    /// Configure a new account to use JMAP if `EmailAddress` uses Fastmail.
+    /// With a password account, JMAP comes first when it's there, and the other servers are kept to fall back on.
     ///
-    /// - Parameter emailAddress: The email address to configure.
-    /// - Throws: An error if configuration fails or email address is not supported.
-    /// - Returns: A configured `Account` instance for JMAP.
-    public static func jmapConfigured(_ emailAddress: EmailAddress) async throws -> Self {
-        try await Self(emailAddress).jmapConfigured()
-    }
-
-    /// Recoonfigure an account to use JMAP if ``EmailAddress`` uses Fastmail.
-    ///
-    /// - Throws: An error if email address is not found or not supported.
-    /// - Returns: A reconfigured `Account` instance using JMAP.
-    public func jmapConfigured() async throws -> Self {
+    /// - Throws: ``AccountError/autoconfig(_:)`` if neither was found.
+    public func configured() async throws -> Self {
         guard let emailAddress else {
             throw AccountError.emailAddressNotFound
         }
-        guard try await emailAddress.isFastmail else {
-            throw AccountError.emailAddressNotSupported  // Early JMAP support is exclusive to Fastmail
+        async let advertised: [(host: String, port: Int)] = Self.advertisedJMAP(emailAddress)
+        let found: Result<Self, Error>
+        do {
+            found = .success(try await autoconfigured())
+        } catch {
+            found = .failure(error)
         }
-        return Account(
-            id: id,
-            name: name,
-            identities: [
-                emailAddress
-            ],
-            servers: [
-                Server(
-                    .jmap,
-                    connectionSecurity: .tls,
-                    authenticationType: .password,
-                    username: emailAddress.value,
-                    hostname: "api.fastmail.com"
-                )
-            ]
-        )
+        var account: Self = (try? found.get()) ?? Account(id: id, name: emailAddress.value, identities: [emailAddress])
+        if account.authenticationType == .oauth2 {
+            do {
+                _ = try await OAuth2.configuration(emailAddress.value)
+                return account  // Its tokens are for IMAP
+            } catch URLError.unsupportedURL {
+                account.authenticationType = .password  // The provider has a sign-in page, but doesn't know this app
+            } catch {
+                return account
+            }
+        }
+
+        // The servers that DNS names first, then likely ones
+        let domain: String = String(emailAddress.value.split(separator: "@").last ?? "")
+        let named: [(host: String, port: Int)] = await advertised
+        let likely: [String] = [account.server(.imap)?.hostname, domain].compactMap { $0 }.filter { !$0.isEmpty }
+        for (host, port, isAdvertised) in named.map({ ($0.host, $0.port, true) }) + likely.map({ ($0, 443, false) }) {
+            guard await URLSession.lookup.jmapIsOffered(host: host, port: port, isAdvertised: isAdvertised) else { continue }
+            let server: Server = Server(
+                .jmap, connectionSecurity: .tls, authenticationType: .password, username: emailAddress.value, hostname: host, port: port)
+            account.servers.insert(server, at: 0)
+            return account
+        }
+        _ = try found.get()
+        return account
+    }
+
+    // From the domain's SRV record (RFC 8620, section 2.2), and for domains at Fastmail from its mail servers
+    private static func advertisedJMAP(_ emailAddress: EmailAddress) async -> [(host: String, port: Int)] {
+        let records: [SRVRecord] = (try? await DNSResolver.querySRV(emailAddress.value, service: .jmap)) ?? []
+        let servers: [(host: String, port: Int)] = records.sorted { $0.priority < $1.priority }.map { ($0.host, Int($0.port)) }
+        guard servers.isEmpty, (try? await emailAddress.isFastmail) == true else { return servers }
+        return [("api.fastmail.com", 443)]
     }
 }
 
@@ -357,7 +361,12 @@ extension Account {
         let connection: AccountConnection = .shared(id)
         return try await connection.exclusively {
             if let client: JMAPClient = connection.jmap, client.session != nil {
-                return try await operation(client)
+                do {
+                    return try await operation(client)
+                } catch let error as JMAPError where error == .signInRefused {
+                    connection.jmap = nil  // Sign in again next time, in case the credential changed
+                    throw error
+                }
             }
             guard let server: Server = server(.jmap) else {
                 throw JMAPError.serverProtocolMismatch
@@ -396,6 +405,7 @@ extension Account {
     ///   if the server didn't say how many messages the mailbox holds.
     /// - Returns: The emails, newest first.
     public func emails(in mailbox: Mailbox = Mailbox("INBOX", role: .inbox)) async throws -> [Email] {
+        let isInbox: Bool = mailbox.role == .inbox
         switch emailProtocol {
         case .imap:
             return try await withIMAP(isRepeatable: true) { client in
@@ -413,7 +423,17 @@ extension Account {
                 return Self.emails(messages, mailboxName: mailbox.name, uidValidity: status.uidValidity)
             }
         case .jmap:
-            throw AccountError.emailAddressNotSupported
+            return try await withJMAP { client in
+                var mailbox: JMAP.Mailbox = JMAP.Mailbox(name: mailbox.name, id: mailbox.id)
+                if isInbox {
+                    // Asked for before the mailboxes were listed, so its id isn't known
+                    guard let inbox: JMAP.Mailbox = try await client.mailboxes().first(where: { $0.role == .inbox }) else {
+                        throw JMAPError.method(.invalidArguments)
+                    }
+                    mailbox = inbox
+                }
+                return try await client.emails(in: mailbox, limit: Self.visibleLimit).map { Email($0) }
+            }
         }
     }
 
@@ -466,7 +486,12 @@ extension Account {
                 return Email(message, mailboxName: email.mailboxName, uidValidity: email.uidValidity)
             }
         case .jmap:
-            throw AccountError.emailAddressNotSupported
+            return try await withJMAP { client in
+                guard let message: JMAP.Email = try await client.emails([email.id]).first else {
+                    throw JMAPError.underlying(URLError(.resourceUnavailable))  // Deleted since it was listed
+                }
+                return Email(message, source: try await client.source(of: message))
+            }
         }
     }
 }
@@ -492,20 +517,6 @@ extension Account {
             }
         case .jmap:
             return try await withJMAP { client in try await client.mailboxes().map { Mailbox($0) } }
-        }
-    }
-
-    /// Fetch the newest emails in a mailbox, newest first; for IMAP, up to ``visibleLimit`` (see ``emails(in:)``).
-    ///
-    /// - Parameter mailbox: The mailbox to fetch from.
-    /// - Throws: An error if connecting, selecting the mailbox or fetching fails.
-    /// - Returns: The mailbox's newest emails.
-    public func emails(inMailbox mailbox: Mailbox) async throws -> [Email] {
-        switch emailProtocol {
-        case .imap:
-            return try await emails(in: mailbox)
-        case .jmap:
-            return try await withJMAP { client in try await client.emails(in: JMAP.Mailbox(name: mailbox.name, id: mailbox.id)).map { Email($0) } }
         }
     }
 
@@ -588,4 +599,13 @@ private extension EmailAddress {
             return false
         }
     }
+}
+
+private extension URLSession {
+    /// For finding settings: some of the servers asked may not exist, so it doesn't wait long for any of them.
+    static let lookup: URLSession = {
+        let configuration: URLSessionConfiguration = .ephemeral
+        configuration.timeoutIntervalForRequest = 6.0
+        return URLSession(configuration: configuration)
+    }()
 }

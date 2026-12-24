@@ -141,6 +141,17 @@ public struct Session: CustomStringConvertible, Decodable, Equatable, Sendable {
     }
 
     /// Coding keys matching the JMAP Session JSON member names.
+    /// The account whose mail to show: the main one, not one that somebody shares.
+    var mailAccountID: String {
+        get throws {
+            if let id: String = primaryAccounts[.mail], accounts[id] != nil { return id }
+            guard let id: String = accounts.keys.sorted().first(where: { accounts[$0]?.capability(for: .mail) != nil }) else {
+                throw JMAPError.method(.accountNotFound)
+            }
+            return id
+        }
+    }
+
     private enum Key: CodingKey {
         case username, accounts, primaryAccounts, capabilities, eventSourceUrl, uploadUrl, downloadUrl, apiUrl
     }

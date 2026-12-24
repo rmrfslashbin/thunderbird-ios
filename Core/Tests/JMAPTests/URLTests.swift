@@ -8,7 +8,7 @@ import Testing
 
 struct URLTests {
     @Test func jmapSession() throws {
-        #expect(try URL.jmapSession(host: "api.example.com").absoluteString == "https://api.example.com/jmap/session")
+        #expect(try URL.jmapSession(host: "api.example.com").absoluteString == "https://api.example.com/.well-known/jmap")
         #expect(throws: URLError.self) {
             try URL.jmapSession(host: "")
         }

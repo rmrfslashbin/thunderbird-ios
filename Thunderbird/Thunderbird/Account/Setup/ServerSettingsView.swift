@@ -17,6 +17,7 @@ struct ServerSettingsView: View {
 
     @Binding private var account: Account
     @Binding private var password: String
+    @State private var jmapServer: Server?  // To go back to after choosing IMAP
     private let isNotFound: Bool
     private let signIn: () async throws -> Void
 
@@ -38,7 +39,27 @@ struct ServerSettingsView: View {
             set: { server in
                 account.servers.removeAll { $0.serverProtocol == serverProtocol }
                 account.servers.append(server)
-                account.servers.sort { $0.serverProtocol.rawValue < $1.serverProtocol.rawValue }  // IMAP before SMTP
+                account.servers.sort { $0.serverProtocol.rawValue < $1.serverProtocol.rawValue }  // SMTP last
+            })
+    }
+
+    // An account with a JMAP server uses that, and keeps the others for when IMAP is chosen again
+    private var emailProtocol: Binding<Account.EmailProtocol> {
+        Binding(
+            get: { account.emailProtocol },
+            set: { emailProtocol in
+                guard emailProtocol != account.emailProtocol else { return }
+                let authenticationType: AuthenticationType = account.authenticationType
+                switch emailProtocol {
+                case .jmap:
+                    server(.jmap).wrappedValue = jmapServer ?? .standard(.jmap)
+                case .imap:
+                    jmapServer = account.server(.jmap)
+                    account.servers.removeAll { $0.serverProtocol == .jmap }
+                    server(.imap).wrappedValue = server(.imap).wrappedValue
+                    server(.smtp).wrappedValue = server(.smtp).wrappedValue
+                }
+                account.authenticationType = authenticationType
             })
     }
 
@@ -60,8 +81,24 @@ struct ServerSettingsView: View {
                 }
             }
             CredentialSection($account, password: $password)
-            ServerSection("account_incoming_server_label", server: server(.imap))
-            ServerSection("account_outgoing_server_label", server: server(.smtp))
+            if account.authenticationType != .oauth2 {
+                Section {
+                    Picker("account_protocol_label", selection: emailProtocol) {
+                        ForEach([Account.EmailProtocol.imap, .jmap]) { emailProtocol in
+                            Text(verbatim: "\(emailProtocol)").tag(emailProtocol)
+                        }
+                    }
+                } footer: {
+                    Text("account_jmap_footer")
+                }
+            }
+            switch account.emailProtocol {
+            case .jmap:
+                ServerSection("account_mail_server_label", server: server(.jmap))
+            case .imap:
+                ServerSection("account_incoming_server_label", server: server(.imap))
+                ServerSection("account_outgoing_server_label", server: server(.smtp))
+            }
         }
         .navigationTitle("edit_account_header")
     }
@@ -153,10 +190,12 @@ struct ServerSection: View {
                 TextField("account_server_settings_server_label", text: hostname, prompt: Text(verbatim: "mail.example.com"))
                     .serverNameInput()
             }
-            Picker("account_server_settings_security_label", selection: connectionSecurity) {
-                Text(verbatim: "TLS").tag(Server.ConnectionSecurity.tls)
-                Text(verbatim: "STARTTLS").tag(Server.ConnectionSecurity.startTLS)
-                Text("account_security_none").tag(Server.ConnectionSecurity.none)
+            if server.serverProtocol != .jmap {  // Always uses HTTPS
+                Picker("account_server_settings_security_label", selection: connectionSecurity) {
+                    Text(verbatim: "TLS").tag(Server.ConnectionSecurity.tls)
+                    Text(verbatim: "STARTTLS").tag(Server.ConnectionSecurity.startTLS)
+                    Text("account_security_none").tag(Server.ConnectionSecurity.none)
+                }
             }
             LabeledContent("account_server_settings_port_label") {
                 TextField("account_server_settings_port_label", text: port)

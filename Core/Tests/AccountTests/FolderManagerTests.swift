@@ -12,6 +12,19 @@ import Testing
 @MainActor
 struct FolderManagerTests {
 
+    //Expect: Nest by parent, leave names whole, and show a mailbox whose parent isn't listed at the top.
+    //Case: When the mailboxes come from JMAP.
+    @Test @MainActor func treeByParent_nestsMailboxesUnderParents() {
+        let input: [Mailbox] = [
+            Mailbox("2024/25", parentID: "p", id: "c"), Mailbox("Projects", id: "p"), Mailbox("Shared", parentID: "hidden", id: "s"),
+            Mailbox("Deep", parentID: "c", id: "d")
+        ]
+        let actual: [Folder] = FolderManager.treeByParent(input)
+        #expect(actual.map(\.name) == ["Projects", "Shared"])
+        #expect(actual[0].subfolders.map(\.name) == ["2024/25"])
+        #expect(actual[0].subfolders[0].subfolders.map(\.id) == ["d"])
+    }
+
     // MARK: Nesting
 
     //Expect: Keep every mailbox at the top level, in the order the server listed them.

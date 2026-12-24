@@ -15,3 +15,14 @@ extension JSONDecoder {
         dateDecodingStrategy = decodingStrategy
     }
 }
+
+extension JSONDecoder.DateDecodingStrategy {
+    /// Dates with or without fractions of a second; JMAP allows both: https://www.rfc-editor.org/rfc/rfc8620#section-1.4
+    static var jmap: Self {
+        .custom { decoder in
+            let string: String = try decoder.singleValueContainer().decode(String.self)
+            if let date: Date = try? Date(string, strategy: .iso8601) { return date }
+            return try Date(string, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true))
+        }
+    }
+}

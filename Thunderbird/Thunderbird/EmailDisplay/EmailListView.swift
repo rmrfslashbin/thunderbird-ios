@@ -22,7 +22,7 @@ struct EmailListView: View {
     private func refresh() async {
         guard let shown, let account else { return }
         await loader.load(shown) {
-            try await account.emails(inMailbox: shown.mailbox)
+            try await account.emails(in: shown.mailbox)
         }
     }
 

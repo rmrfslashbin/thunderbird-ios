@@ -188,7 +188,7 @@ public struct Email: Decodable, Equatable, Hashable, Identifiable, Sendable {
         messageID = try container.decodeIfPresent([String].self, forKey: .messageId)
         inReplyTo = try container.decodeIfPresent([String].self, forKey: .inReplyTo)
         references = try container.decodeIfPresent([String].self, forKey: .references)
-        sender = try container.decodeIfPresent([EmailAddress.Group].self, forKey: .sender)
+        sender = try container.decodeIfPresent([EmailAddress.Group].self, forKey: .sender)?.erased()
         from = try container.decodeIfPresent([EmailAddress.Group].self, forKey: .from)?.erased()
         replyTo = try container.decodeIfPresent([EmailAddress.Group].self, forKey: .replyTo)?.erased()
         to = try container.decodeIfPresent([EmailAddress.Group].self, forKey: .to)?.erased()
@@ -196,11 +196,12 @@ public struct Email: Decodable, Equatable, Hashable, Identifiable, Sendable {
         bcc = try container.decodeIfPresent([EmailAddress.Group].self, forKey: .bcc)?.erased()
         subject = try container.decodeIfPresent(String.self, forKey: .subject)
         bodyStructure = try container.decodeIfPresent(BodyPart.self, forKey: .bodyStructure)
-        textBody = try container.decode([BodyPart].self, forKey: .textBody)
-        htmlBody = try container.decode([BodyPart].self, forKey: .htmlBody)
-        attachments = try container.decode([BodyPart].self, forKey: .attachments)
-        hasAttachment = try container.decode(Bool.self, forKey: .hasAttachment)
-        preview = try container.decode(String.self, forKey: .preview)
+        // Not asked for when listing
+        textBody = try container.decodeIfPresent([BodyPart].self, forKey: .textBody) ?? []
+        htmlBody = try container.decodeIfPresent([BodyPart].self, forKey: .htmlBody) ?? []
+        attachments = try container.decodeIfPresent([BodyPart].self, forKey: .attachments) ?? []
+        hasAttachment = try container.decodeIfPresent(Bool.self, forKey: .hasAttachment) ?? false
+        preview = try container.decodeIfPresent(String.self, forKey: .preview)
     }
 
     private enum Key: CodingKey {
@@ -275,13 +276,41 @@ extension Email {
             self.ids = ids
             self.configuration = configuration
             self.id = id
+            query = nil
         }
+
+        /// Gets the emails that `query` finds, in the same request.
+        init(_ accountID: String, resultOf query: QueryMethod, id: UUID = UUID()) throws {
+            guard !accountID.isEmpty else {
+                throw MethodError.accountNotFound
+            }
+            self.accountID = accountID
+            self.query = query
+            self.id = id
+            ids = []
+            configuration = nil
+        }
+
+        /// What a list shows, and what fetching the source needs.
+        static let properties: [String] = [
+            "id", "blobId", "threadId", "mailboxIds", "keywords", "size", "receivedAt", "sentAt", "messageId", "inReplyTo", "references", "sender",
+            "from", "replyTo", "to", "cc", "bcc", "subject", "hasAttachment", "preview"
+        ]
+
+        private let query: QueryMethod?
 
         private var requestObject: [String: Any] {
             var object: [String: Any] = [
-                "accountId": accountID,
-                "ids": ids
+                "accountId": accountID
             ]
+            if let query {
+                object["#ids"] = ["resultOf": query.id.uuidString, "name": QueryMethod.name, "path": "/ids"]
+            } else {
+                object["ids"] = ids
+            }
+            if configuration == nil {
+                object["properties"] = Self.properties
+            }
             if let configuration {
                 object["fetchTextBodyValues"] = configuration.fetchTextBodyValues
                 object["fetchHTMLBodyValues"] = configuration.fetchHTMLBodyValues
@@ -312,8 +341,26 @@ extension Email {
         let filter: Filter?
         let collapseThreads: Bool
         let calculateTotal: Bool
+        let sort: [Sort]
+        let limit: Int?
 
-        init(_ accountID: String, filter: Filter? = nil, collapseThreads: Bool = false, calculateTotal: Bool = false, id: UUID = UUID()) throws {
+        /// What to order results by.
+        struct Sort {
+            static let newestFirst: Self = Self(property: "receivedAt", isAscending: false)
+
+            let property: String
+            let isAscending: Bool
+        }
+
+        init(
+            _ accountID: String,
+            filter: Filter? = nil,
+            sort: [Sort] = [],
+            limit: Int? = nil,
+            collapseThreads: Bool = false,
+            calculateTotal: Bool = false,
+            id: UUID = UUID()
+        ) throws {
             guard !accountID.isEmpty else {
                 throw MethodError.accountNotFound
             }
@@ -321,6 +368,8 @@ extension Email {
             self.filter = filter
             self.collapseThreads = collapseThreads
             self.calculateTotal = calculateTotal
+            self.sort = sort
+            self.limit = limit
             self.id = id
         }
 
@@ -332,6 +381,12 @@ extension Email {
             ]
             if let filter {
                 query["filter"] = filter.object
+            }
+            if !sort.isEmpty {
+                query["sort"] = sort.map { ["property": $0.property, "isAscending": $0.isAscending] as [String: Any] }
+            }
+            if let limit {
+                query["limit"] = limit
             }
             return query
         }

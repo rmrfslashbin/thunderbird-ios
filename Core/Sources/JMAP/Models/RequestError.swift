@@ -44,7 +44,7 @@ public struct RequestError: Error, Decodable, CustomStringConvertible {
     public init(from decoder: any Decoder) throws {
         let container: KeyedDecodingContainer<Key> = try decoder.container(keyedBy: Key.self)
         code = try container.decode(Code.self, forKey: .type)
-        detail = try container.decode(String.self, forKey: .detail)
+        detail = try container.decodeIfPresent(String.self, forKey: .detail) ?? ""
     }
 
     /// Coding keys for the JMAP request error JSON.

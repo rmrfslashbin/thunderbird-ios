@@ -16,6 +16,7 @@
 "account_server_settings_port_label" = "Port";
 "imap" = "IMAP";
 "account_server_settings_server_label" = "Server";
+"account_mail_server_label" = "Mail Server";
 "account_incoming_server_label" = "Incoming Mail";
 "account_outgoing_server_label" = "Outgoing Mail";
 "account_server_edit_configuration" = "Server Settings";
@@ -29,6 +30,8 @@
 "account_remove_title" = "Remove Account?";
 "account_remove_message %@" = "%@ and its password will be removed from this app. The mail stays on the server.";
 "account_searching" = "Finding settings";
+"account_protocol_label" = "Connect with";
+"account_jmap_footer" = "JMAP is a newer way to connect. If your provider doesn't offer it, use IMAP.";
 "account_security_none" = "None";
 "account_security_none_warning" = "Without security, others on the network can read your password and mail.";
 "account_server_settings_username_label" = "User Name";
@@ -40,6 +43,8 @@
 "error_title" = "Something Went Wrong";
 "error_cannot_connect %@" = "Can't reach %@. Check the server name and port, and your internet connection.";
 "error_disconnected" = "The mail server ended the connection. Try again in a moment.";
+"error_no_jmap" = "This server doesn't offer JMAP. Check the server name, or connect with IMAP.";
+"error_no_message" = "This message is no longer in the mailbox.";
 "error_no_address" = "Enter an email address.";
 "error_no_credential" = "There's no saved password for this account. Tap the account in Settings to sign in again.";
 "error_offline" = "The internet connection appears to be offline. Try again when you're connected.";

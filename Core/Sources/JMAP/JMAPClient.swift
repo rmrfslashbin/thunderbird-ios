@@ -20,86 +20,54 @@ public class JMAPClient {
     public let server: Server
     public private(set) var session: Session?
 
+    /// The emails of the thread that `email` belongs to.
     public func thread(for email: Email) async throws -> [Email] {
-        if let session {
-            guard let id: String = session.accounts.keys.first else {
-                throw JMAPError.method(.accountNotFound)
-            }
-            guard
-                let response: MethodGetResponse = try await URLSession.shared.jmapAPI(
-                    [
-                        Thread.GetMethod(
-                            id,
-                            ids: [
-                                email.threadID
-                            ])
-                    ], url: session.apiURL, authorization: server.authorization!
-                ).first as? MethodGetResponse
-            else {
-                throw URLError(.cannotDecodeContentData)
-            }
-            let threads: [JMAP.Thread] = try response.decode([JMAP.Thread].self)
-            guard let ids: [String] = threads.first?.emailIDs,
-                !ids.isEmpty
-            else {
-                throw URLError(.cannotDecodeContentData)
-            }
-            return try await emails(ids)
-        } else {
-            try await session()
-            return try await thread(for: email)
+        let response: MethodGetResponse = try await perform([Thread.GetMethod(try await accountID, ids: [email.threadID])])
+        let threads: [JMAP.Thread] = try response.decode([JMAP.Thread].self)
+        guard let ids: [String] = threads.first?.emailIDs, !ids.isEmpty else {
+            throw JMAPError.underlying(URLError(.cannotDecodeContentData))
         }
+        return try await emails(ids)
     }
 
-    public func emails(in mailbox: Mailbox) async throws -> [Email] {
-        if let session {
-            guard let id: String = session.accounts.keys.first else {
-                throw JMAPError.method(.accountNotFound)
-            }
-            guard
-                let response: MethodQueryResponse = try await URLSession.shared.jmapAPI(
-                    [
-                        Email.QueryMethod(id, filter: .inMailbox(mailbox.id))
-                    ], url: session.apiURL, authorization: server.authorization!
-                ).first as? MethodQueryResponse
-            else {
-                throw JMAPError.underlying(URLError(.cannotDecodeContentData))
-            }
-            return try await emails(response.ids)
-        } else {
-            try await session()
-            return try await emails(in: mailbox)
+    /// The newest emails in a mailbox, newest first, without their bodies.
+    ///
+    /// - Parameters:
+    ///   - mailbox: The mailbox to list.
+    ///   - limit: The most emails to return.
+    public func emails(in mailbox: Mailbox, limit: Int = 25) async throws -> [Email] {
+        let query: Email.QueryMethod = try Email.QueryMethod(
+            try await accountID, filter: .inMailbox(mailbox.id), sort: [.newestFirst], limit: limit)
+        // One request for both: the server fills in the ids that the query found
+        let get: Email.GetMethod = try Email.GetMethod(query.accountID, resultOf: query)
+        let responses: [any MethodResponse] = try await perform([query, get])
+        guard let ids: [String] = (responses.first as? MethodQueryResponse)?.ids, let response: MethodGetResponse = responses.last as? MethodGetResponse else {
+            throw JMAPError.underlying(URLError(.cannotDecodeContentData))
         }
+        // A get may answer in any order
+        let emails: [String: Email] = Dictionary(try response.decode([Email].self).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return ids.compactMap { emails[$0] }
     }
 
+    /// The emails with these ids, without their bodies. Ids that don't exist are left out.
     public func emails(_ ids: [String]) async throws -> [Email] {
-        if let session {
-            guard let id: String = session.accounts.keys.first else {
-                throw JMAPError.method(.accountNotFound)
-            }
-            guard
-                let response: MethodGetResponse = try await URLSession.shared.jmapAPI(
-                    [
-                        Email.GetMethod(id, ids: ids)
-                    ], url: session.apiURL, authorization: server.authorization!
-                ).first as? MethodGetResponse
-            else {
-                throw URLError(.cannotDecodeContentData)
-            }
-            return try response.decode([Email].self)
-        } else {
-            try await session()
-            return try await emails(ids)
-        }
+        let response: MethodGetResponse = try await perform([Email.GetMethod(try await accountID, ids: ids)])
+        return try response.decode([Email].self)
+    }
+
+    /// An email's source, as it was sent.
+    public func source(of email: Email) async throws -> Data {
+        let id: String = try await accountID
+        let session: Session = try await currentSession
+        return try await URLSession.jmap.jmapDownload(
+            try session.downloadURL(account: id, blob: email.blobID, name: "message.eml", type: "message/rfc822"), authorization: authorization)
     }
 
     /// Create a new mailbox.
     @discardableResult public func create(mailbox: Mailbox) async throws -> MethodSetResponse? {
-        guard let session, let accountID: String = session.accounts.keys.first else {
-            throw JMAPError.method(.accountNotFound)
-        }
+        let accountID: String = try await accountID
         logger?.info("Creating \"\(mailbox.name)\" mailbox…")
-        return try await URLSession.shared.jmapAPI(
+        return try await set(
             [
                 Mailbox.SetMethod(
                     accountID,
@@ -111,17 +79,14 @@ public class JMAPClient {
                             ]
                         ])
                     ])
-            ], url: session.apiURL, authorization: server.authorization!
-        ).first as? MethodSetResponse
+            ])
     }
 
     /// Update an existing mailbox.
     @discardableResult public func update(mailbox: Mailbox) async throws -> MethodSetResponse? {
-        guard let session, let accountID: String = session.accounts.keys.first else {
-            throw JMAPError.method(.accountNotFound)
-        }
+        let accountID: String = try await accountID
         logger?.info("Updating \"\(mailbox.name)\" mailbox…")
-        return try await URLSession.shared.jmapAPI(
+        return try await set(
             [
                 Mailbox.SetMethod(
                     accountID,
@@ -133,17 +98,14 @@ public class JMAPClient {
                             ]
                         ])
                     ])
-            ], url: session.apiURL, authorization: server.authorization!
-        ).first as? MethodSetResponse
+            ])
     }
 
     /// Destroy an existing mailbox.
     @discardableResult public func destroy(mailbox: Mailbox) async throws -> MethodSetResponse? {
-        guard let session, let accountID: String = session.accounts.keys.first else {
-            throw JMAPError.method(.accountNotFound)
-        }
+        let accountID: String = try await accountID
         logger?.info("Destroying \"\(mailbox.name)\" mailbox…")
-        return try await URLSession.shared.jmapAPI(
+        return try await set(
             [
                 Mailbox.SetMethod(
                     accountID,
@@ -152,33 +114,24 @@ public class JMAPClient {
                             mailbox.id
                         ])
                     ])
-            ], url: session.apiURL, authorization: server.authorization!
-        ).first as? MethodSetResponse
+            ])
     }
 
     public func mailboxes() async throws -> [Mailbox] {
-        if let session {
-            guard let id: String = session.accounts.keys.first else {
-                throw JMAPError.method(.accountNotFound)
-            }
-            guard
-                let response: MethodGetResponse = try await URLSession.shared.jmapAPI(
-                    [
-                        Mailbox.GetMethod(id)
-                    ], url: session.apiURL, authorization: server.authorization!
-                ).first as? MethodGetResponse
-            else {
-                throw JMAPError.underlying(URLError(.cannotDecodeContentData))
-            }
-            return try response.decode([Mailbox].self)
-        } else {
-            try await session()
-            return try await mailboxes()
-        }
+        let response: MethodGetResponse = try await perform([Mailbox.GetMethod(try await accountID)])
+        return try response.decode([Mailbox].self)
     }
 
     @discardableResult public func session() async throws -> Session {
-        let session: Session = try await URLSession.shared.jmapSession(server: server)
+        let session: Session
+        do {
+            session = try await URLSession.jmap.jmapSession(host: server.host, port: server.port, authorization: authorization)
+        } catch is BearerRequired {
+            // The server takes no password here, but what was typed as one can be an access token, as Fastmail issues them
+            guard case .basic(_, let password) = authorization else { throw JMAPError.signInRefused }
+            authorization = .bearer(password)
+            session = try await URLSession.jmap.jmapSession(host: server.host, port: server.port, authorization: authorization)
+        }
         self.session = session
         return session
     }
@@ -189,9 +142,42 @@ public class JMAPClient {
     ) {
         self.server = server
         self.logger = logger
+        authorization = server.authorization ?? .empty
     }
 
     private let logger: Logger?
+    private var authorization: Authorization
+
+    private var currentSession: Session {
+        get async throws {
+            if let session { return session }
+            return try await session()
+        }
+    }
+
+    private var accountID: String {
+        get async throws { try await currentSession.mailAccountID }
+    }
+
+    private func perform(_ methods: [any Method]) async throws -> [any MethodResponse] {
+        try await URLSession.jmap.jmapAPI(methods, url: try await currentSession.apiURL, authorization: authorization)
+    }
+
+    private func perform<Response: MethodResponse>(_ methods: [any Method]) async throws -> Response {
+        guard let response: Response = try await perform(methods).last as? Response else {
+            throw JMAPError.underlying(URLError(.cannotDecodeContentData))
+        }
+        return response
+    }
+
+    // A set method succeeds as a whole even if the server refused a change in it
+    private func set(_ methods: [any Method]) async throws -> MethodSetResponse {
+        let response: MethodSetResponse = try await perform(methods)
+        if let error: SetError = [response.notCreated, response.notUpdated, response.notDestroyed].lazy.compactMap(\.values.first).first {
+            throw JMAPError.set(error)
+        }
+        return response
+    }
 }
 
 extension Filter {

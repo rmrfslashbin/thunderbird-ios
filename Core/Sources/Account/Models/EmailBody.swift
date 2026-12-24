@@ -3,7 +3,6 @@
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
 import Foundation
-import JMAP
 import MIME
 
 /// Format HTML body value with media attachments inlined as base64 data.
@@ -92,14 +91,6 @@ extension EmailBody {
         let text: String? = !components.text.isEmpty ? components.text.joined() : nil
         let preview: String? = nil  // TODO: Generate preview text
         self.init(html: html, text: text, attachments: components.0, preview: preview)
-    }
-
-    /// Initializes a new `EmailBody` from a `JMAP.Email` instance.
-    /// - Parameter body: The `JMAP.Email` instance to convert.
-    /// - Throws: Always throws, JMAP implementation incomplete.
-    init(email: JMAP.Email) throws {
-        // TODO: JMAP email body decoding and assembly not implemented
-        throw URLError(.cancelled)
     }
 }
 

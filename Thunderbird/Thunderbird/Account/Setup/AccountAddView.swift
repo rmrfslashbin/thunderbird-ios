@@ -30,7 +30,7 @@ struct AccountAddView: View {
         isSearching = true
         defer { isSearching = false }
         let new: Account = Account(EmailAddress(address, label: name.isEmpty ? nil : name))
-        if let found: Account = try? await new.autoconfigured(), found.server(.imap) != nil {
+        if let found: Account = try? await new.configured(), found.incomingServer != nil {
             account = found
             path = [.signIn]
         } else if !Task.isCancelled {

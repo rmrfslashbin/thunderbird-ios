@@ -4,6 +4,7 @@
 
 @_exported import AsyncDNSResolver
 import Foundation
+import Synchronization
 
 /// DNS resolver used for autoconfiguration lookups, re-exported from `AsyncDNSResolver`.
 public typealias DNSResolver = AsyncDNSResolver
@@ -46,8 +47,46 @@ extension DNSResolver {
     /// - Throws: `URLError(.cannotFindHost)` if the host can't be parsed, or an error from `AsyncDNSResolver`.
     public static func queryMX(_ emailAddress: String) async throws -> [MXRecord] {
         let host: String = try emailAddress.host
-        let resolver: Self = try Self()
-        let records: [MXRecord] = try await resolver.queryMX(name: host)
-        return records
+        // For a name that doesn't exist, the system keeps trying for 30 seconds and can't be told to stop
+        return try await firstResult(within: .seconds(4)) {
+            try await Self().queryMX(name: host)
+        }
     }
+}
+
+/// Runs `operation`, but stops waiting for it after `duration`, even if it can't be cancelled.
+///
+/// - Throws: `URLError(.timedOut)` if there is no result in time, otherwise what `operation` throws.
+func firstResult<T: Sendable>(within duration: Duration, _ operation: @escaping @Sendable () async throws -> T) async throws -> T {
+    try await withCheckedThrowingContinuation { continuation in
+        let race: Race<T> = Race(continuation)
+        Task {
+            do {
+                race.finish(.success(try await operation()))
+            } catch {
+                race.finish(.failure(error))
+            }
+        }
+        Task {
+            try? await Task.sleep(for: duration)
+            race.finish(.failure(URLError(.timedOut)))
+        }
+    }
+}
+
+// Resumes a continuation with the first result, and ignores the rest
+private final class Race<T: Sendable>: Sendable {
+    init(_ continuation: CheckedContinuation<T, Error>) {
+        waiting = Mutex(continuation)
+    }
+
+    func finish(_ result: Result<T, Error>) {
+        let continuation: CheckedContinuation<T, Error>? = waiting.withLock { waiting in
+            defer { waiting = nil }
+            return waiting
+        }
+        continuation?.resume(with: result)
+    }
+
+    private let waiting: Mutex<CheckedContinuation<T, Error>?>
 }
