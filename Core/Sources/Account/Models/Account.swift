@@ -314,10 +314,10 @@ extension Account {
         return .plain(username, password: password)
     }
 
-    /// Signs in to the account's incoming server and out again, to check the settings before they're saved.
+    /// Signs in to the account's servers and out again, to check the settings before they're saved.
     ///
     /// - Parameter authorization: The credential to try; `nil` for the stored one.
-    /// - Throws: ``IMAPError`` or ``JMAPError`` saying what went wrong.
+    /// - Throws: ``IMAPError``, ``SMTPError`` or ``JMAPError`` saying what went wrong.
     public func verify(_ authorization: Authorization? = nil) async throws {
         switch emailProtocol {
         case .imap:
@@ -333,6 +333,14 @@ extension Account {
                 try await client.authenticate(with: imapAuthentication, invalidate: invalidate)
             }
             try? await client.logout()
+            guard let outgoing: Server = self.server(.smtp), !outgoing.hostname.isEmpty else { return }
+            let credential: Authorization
+            if let authorization {
+                credential = authorization
+            } else {
+                credential = try await AuthorizationProvider.shared.authorization(for: self)
+            }
+            try await SMTPClient(try SMTP.Server(outgoing, authorization: credential)).verify()
         case .jmap:
             guard let server: Server = server(.jmap) else {
                 throw JMAPError.serverProtocolMismatch

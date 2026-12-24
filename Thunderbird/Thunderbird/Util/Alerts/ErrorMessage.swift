@@ -12,6 +12,7 @@ extension Error {
         case let error as AccountError: error.text
         case let error as IMAPError: error.text
         case let error as JMAPError: error.text
+        case let error as SMTPError: error.text
         case let error as URLError: error.text
         case let error as TokenError: error.isTemporary ? String(localized: "error_offline") : String(localized: "error_sign_in_again")
         default: String(localized: "error_other \(localizedDescription)")
@@ -29,7 +30,7 @@ private extension AccountError {
         case .imap(let error): error.text
         case .jmap(let error): error.text
         case .mime: String(localized: "error_unreadable_message")
-        case .smtp(let error): String(localized: "error_other \("\(error)")")
+        case .smtp(let error): error.text
         }
     }
 }
@@ -61,6 +62,28 @@ private extension JMAPError {
         case .underlying(URLError.resourceUnavailable): String(localized: "error_no_message")
         case .underlying(let error): error.message
         case .method, .request, .set: String(localized: "error_other \(description)")
+        }
+    }
+}
+
+private extension SMTPError {
+    var text: String {
+        switch self {
+        case .cannotConnect(let host): String(localized: "error_cannot_connect \(host)")
+        case .deliveryUnknown: String(localized: "error_send_unknown")
+        case .emailRecipientNotFound: String(localized: "error_send_no_recipient")
+        case .invalidAddress(let address): String(localized: "error_send_address \(address)")
+        case .messageRefused(let reason), .senderRefused(let reason): String(localized: "error_send_refused \(reason)")
+        case .messageTooLarge(let limit): String(localized: "error_send_too_large \(Int64(limit).formatted(.byteCount(style: .file)))")
+        case .recipientsRefused(let recipients, let reason):
+            String(localized: "error_send_recipients \(recipients.formatted(.list(type: .and))) \(reason)")
+        case .remoteConnectionClosed: String(localized: "error_disconnected")
+        case .signInNotSupported: String(localized: "error_send_sign_in_unsupported")
+        case .signInRefused(let reason): String(localized: "error_send_sign_in \(reason)")
+        case .startTLSNotSupported: String(localized: "error_starttls")
+        case .timedOut: String(localized: "error_timed_out")
+        case .untrustedConnection: String(localized: "error_untrusted")
+        case .response, .responseNotDecoded, .serverProtocolMismatch: String(localized: "error_other \(description)")
         }
     }
 }

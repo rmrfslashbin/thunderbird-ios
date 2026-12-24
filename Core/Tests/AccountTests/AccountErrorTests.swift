@@ -21,7 +21,7 @@ struct AccountErrorTests {
         #expect(AccountError.imap(.timedOut(seconds: 60)).description == "IMAP: Timed out after 60 seconds")
         #expect(AccountError.jmap(.method(.accountNotSupportedByMethod)).description == "JMAP: Method error: Account not supported by method")
         #expect(AccountError.mime(.characterSetNotFound).description == "MIME: Character set not found")
-        #expect(AccountError.smtp(.requiredTLSNotConfigured).description == "SMTP: Required TLS not configured")
+        #expect(AccountError.smtp(.timedOut).description == "SMTP: Timed out")
     }
 
     @Test func equal() {
