@@ -11,12 +11,25 @@ import SwiftUI
 /// account's inbox.
 struct MailView: View {
     @Environment(AccountManager.self) private var accountManager: AccountManager
+    @Environment(UnifiedMailboxManager.self) private var mailboxManager: UnifiedMailboxManager
     @State private var column: NavigationSplitViewColumn = .content
     @State private var selection: MailboxSelection?
     @State private var unfinished: UnfinishedMessage.Saved?
     @State private var finishedMessages: Int = 0
     @State private var actions: MailActions = MailActions(MailboxLoader(cache: .shared))
     @Environment(\.scenePhase) private var scenePhase: ScenePhase
+
+    // When any of these changes, there may be other mailboxes or numbers of unread emails
+    private struct Counted: Equatable {
+        let accounts: [Account]
+        let changes: Int
+        let refreshed: Date?
+        let isActive: Bool
+    }
+
+    private var counted: Counted {
+        Counted(accounts: accountManager.allAccounts, changes: actions.changes, refreshed: actions.loader.refreshed, isActive: scenePhase != .background)
+    }
 
     // Made once so its `id` doesn't change and restart the load
     private static let inbox: Mailbox = Mailbox("INBOX", role: .inbox)
@@ -46,6 +59,15 @@ struct MailView: View {
         }
         .onChange(of: scenePhase) {
             if scenePhase == .background { actions.commitNow() }  // The app may not come back
+        }
+        .task(id: counted) {
+            mailboxManager.update(accounts: accountManager.allAccounts)
+            guard scenePhase != .background else { return }
+            if mailboxManager.mailboxManagers.contains(where: { !$0.mailboxes.isEmpty }) {
+                try? await Task.sleep(for: .milliseconds(500))  // Several changes at once need one answer
+                guard !Task.isCancelled else { return }
+            }
+            await mailboxManager.refreshMailboxes()
         }
         .error($actions.error)
         .sheet(item: $unfinished) { saved in

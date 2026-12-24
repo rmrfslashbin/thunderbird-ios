@@ -39,6 +39,8 @@ final class MailActions {
     let loader: MailboxLoader
     private(set) var pending: Pending?
     var error: Error?
+    /// Goes up when the server was told about a change, so that numbers of unread emails can be read again.
+    private(set) var changes: Int = 0
 
     private let delay: Duration
     private var timer: Task<Void, Never>?
@@ -121,6 +123,7 @@ final class MailActions {
                     try await pending.commit()
                     loader.remove(pending.emails)
                     gone.formUnion(pending.emails)
+                    changes += 1
                 } catch {
                     self.error = AccountError(error) ?? error  // The emails show up again
                 }
@@ -143,6 +146,7 @@ final class MailActions {
             await withBackgroundTime {
                 do {
                     try await commit()
+                    changes += 1
                 } catch {
                     loader.update(id) { $0.set(flag, !isSet) }
                     self.error = AccountError(error) ?? error

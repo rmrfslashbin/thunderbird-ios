@@ -11,8 +11,18 @@ struct App: SwiftUI.App {
         OAuth2.configurations = OAuth2.Configuration.allCases
     }
 
+    // While the app is closed. iOS decides when, and how often.
+    private func refresh() async {
+        UnreadBadge.scheduleRefresh()
+        mailboxManager.update(accounts: accountManager.allAccounts)
+        await mailboxManager.refreshMailboxes()
+        UnreadBadge.show(accountManager.allAccounts.isEmpty ? 0 : mailboxManager.unreadInInboxes)
+    }
+
     @State private var accountManager: AccountManager = AccountManager()
     @State private var mailboxManager: UnifiedMailboxManager = UnifiedMailboxManager()
+
+    @Environment(\.scenePhase) private var scenePhase: ScenePhase
 
     // MARK: App
     var body: some Scene {
@@ -21,7 +31,18 @@ struct App: SwiftUI.App {
                 .error()
                 .environment(accountManager)
                 .environment(mailboxManager)
+                .onChange(of: accountManager.allAccounts.isEmpty ? 0 : mailboxManager.unreadInInboxes, initial: true) { _, count in
+                    UnreadBadge.show(count)
+                }
         }
+        #if os(iOS)
+        .onChange(of: scenePhase) {
+            if scenePhase == .background { UnreadBadge.scheduleRefresh() }
+        }
+        .backgroundTask(.appRefresh(UnreadBadge.refreshTask)) {
+            await refresh()
+        }
+        #endif
         #if os(macOS)
         .defaultSize(width: 768.0, height: 512.0)
         .windowResizability(.contentMinSize)

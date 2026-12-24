@@ -38,6 +38,7 @@ struct GeneralSettingsView: View {
                     }
                     #endif
                 }
+                UnreadBadgeSection()
                 Section {
                     LabeledContent("about_version", value: version)
                     Link("about_source", destination: Self.source)
