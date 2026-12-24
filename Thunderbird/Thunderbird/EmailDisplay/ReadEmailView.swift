@@ -46,7 +46,7 @@ struct ReadEmailView: View {
                 email.body = try await account.body(of: email)
                 if let actions, wasUnread || email.isUnread {
                     email.set(.seen, true)
-                    actions.set(.seen, true, for: email, in: account)
+                    actions.set(.seen, true, for: [email], in: account)
                 }
             }
             phase = .loaded
@@ -122,7 +122,7 @@ struct ReadEmailView: View {
             if let account {
                 ToolbarItemGroup(placement: .bottom) {
                     if let actions, let mailbox {
-                        let buttons: MailActionButtons = MailActionButtons(actions: actions, email: email, mailbox: mailbox, account: account)
+                        let buttons: MailActionButtons = MailActionButtons(actions: actions, emails: [email], mailbox: mailbox, account: account)
                         buttons.archive
                         buttons.trash { isDeleting = true }
                         Button("move_button", systemImage: "folder") { isMoving = true }
@@ -145,14 +145,14 @@ struct ReadEmailView: View {
         .sheet(isPresented: $isMoving) {
             if let account, let actions, let mailbox {
                 MovePicker(account: account, current: mailbox) { target in
-                    actions.move(email, from: mailbox, to: .mailbox(target), in: account)
+                    actions.move([email], from: mailbox, to: .mailbox(target), in: account)
                 }
             }
         }
         .confirmationDialog("delete_title", isPresented: $isDeleting, titleVisibility: .visible) {
             Button("delete_button", role: .destructive) {
                 guard let account, let actions, let mailbox else { return }
-                actions.move(email, from: mailbox, to: .nowhere, in: account)
+                actions.move([email], from: mailbox, to: .nowhere, in: account)
             }
         }
         .task {

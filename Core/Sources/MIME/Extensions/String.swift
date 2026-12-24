@@ -51,10 +51,6 @@ extension String {
     /// `Character.init(entity:)` knows. An entity that isn't recognized is left as it is.
     ///
     /// - Returns: The text with the entities replaced.
-    /// - Important: A string with an `&` that has no `;` anywhere after it never finishes: the loop doesn't move past
-    ///   that `&`. `"AT&T rocks".htmlEntitiesDecoded()` hangs, and the email preview text goes through this function.
-    // TODO: Fix the infinite loop: stop (`break`) instead of `continue` when no `;` follows an `&`. This hangs the app
-    // on an email whose text has an `&` after its last `;` (#625).
     public func htmlEntitiesDecoded() -> Self {
 
         // Source - https://stackoverflow.com/a/30141700

@@ -102,32 +102,56 @@ extension Account {
         try await move(emails, from: source, to: try await mailbox(role))
     }
 
-    /// Moves an email to the archive, into the folder for its date if the account archives by year or month. See
+    /// Moves emails to the archive, each into the folder for its date if the account archives by year or month. See
     /// ``ArchiveFolders``. The folders are created as needed.
-    public func archive(_ email: Email, from source: Mailbox) async throws {
+    public func archive(_ emails: [Email], from source: Mailbox) async throws {
         let archive: Mailbox = try await mailbox(.archive)
         var mailboxes: [Mailbox] = try await mailboxes()
         var folders: ArchiveFolders = archiveFolders ?? ArchiveFolders(matching: archive, in: mailboxes)
         if server(.smtp)?.keepsCopies == true { folders = .single }  // Gmail's archive is all of its mail, not a folder
-        var target: Mailbox = archive
-        for name in folders.path(for: email.sent ?? email.received ?? .now) {
-            if let folder: Mailbox = mailboxes.children(of: target).first(where: { $0.lastName == name }) {
+        for (path, emails) in Dictionary(grouping: emails, by: { folders.path(for: $0.sent ?? $0.received ?? .now) }) {
+            var target: Mailbox = archive
+            for name in path {
+                if let folder: Mailbox = mailboxes.children(of: target).first(where: { $0.lastName == name }) {
+                    target = folder
+                    continue
+                }
+                var problem: Error?
+                do {
+                    try await createMailbox(name, inside: target, separator: mailboxes.lazy.compactMap(\.pathSeparator).first ?? "/")
+                } catch {
+                    problem = error  // Fine if another app was quicker
+                }
+                mailboxes = try await self.mailboxes()
+                guard let folder: Mailbox = mailboxes.children(of: target).first(where: { $0.lastName == name }) else {
+                    throw problem ?? AccountError.jmap(.set(.notFound))
+                }
                 target = folder
-                continue
             }
-            var problem: Error?
-            do {
-                try await createMailbox(name, inside: target, separator: mailboxes.lazy.compactMap(\.pathSeparator).first ?? "/")
-            } catch {
-                problem = error  // Fine if another app was quicker
-            }
-            mailboxes = try await self.mailboxes()
-            guard let folder: Mailbox = mailboxes.children(of: target).first(where: { $0.lastName == name }) else {
-                throw problem ?? AccountError.jmap(.set(.notFound))
-            }
-            target = folder
+            try await move(emails.map { EmailReference($0, in: self) }, from: source, to: target)
         }
-        try await move([EmailReference(email, in: self)], from: source, to: target)
+    }
+
+    /// Moves emails to the junk mailbox, or from there back to the inbox, and marks them so the server's filter can learn.
+    public func setJunk(_ isJunk: Bool, for emails: [EmailReference], from source: Mailbox) async throws {
+        // Not every server keeps such marks, and moving alone teaches many of them
+        try? await set(.keyword(.junk), isJunk, for: emails)
+        try? await set(.keyword(.notJunk), !isJunk, for: emails)
+        try await move(emails, from: source, to: isJunk ? .junk : .inbox)
+    }
+
+    /// Marks every email in a mailbox as read, also those that the app hasn't listed.
+    public func markAllRead(in mailbox: Mailbox) async throws {
+        switch emailProtocol {
+        case .imap:
+            try await withIMAP(isRepeatable: true) { client in
+                try await client.select(mailbox: IMAP.Mailbox.Name(mailbox.name))
+                guard let uids: UIDSet = UIDSet(try await client.search(isUnseen: true)) else { return }
+                try await client.store(.seen, true, for: uids)
+            }
+        case .jmap:
+            try await withJMAP { try await $0.setAll(.seen, in: try await Self.resolved(mailbox, $0)) }
+        }
     }
 
     private func createMailbox(_ name: String, inside parent: Mailbox, separator: Character) async throws {
@@ -225,6 +249,8 @@ private extension JMAP.Email.Keyword {
         case .draft: self = .draft
         case .flagged: self = .flagged
         case .seen: self = .seen
+        case .keyword(.junk): self = .junk
+        case .keyword(.notJunk): self = .notjunk
         default: return nil
         }
     }

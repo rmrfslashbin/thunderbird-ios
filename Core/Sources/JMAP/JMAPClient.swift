@@ -39,13 +39,14 @@ public class JMAPClient {
     /// - Parameters:
     ///   - mailbox: The mailbox.
     ///   - limit: The most emails to fetch.
-    ///   - text: Only fetch emails that contain these words.
-    ///   - id: Only fetch emails that come after this one in the list.
-    public func emails(in mailbox: Mailbox, limit: Int = 25, containing text: String? = nil, after id: String? = nil) async throws -> (emails: [Email], state: String?) {
-        let inMailbox: Email.Condition = .inMailbox(mailbox.id)
+    ///   - conditions: What else has to be true of the emails.
+    ///   - id: Only fetch emails that come after this one in the list. It has to meet the conditions itself.
+    public func emails(in mailbox: Mailbox, limit: Int = 25, where conditions: [Email.Condition] = [], after id: String? = nil) async throws -> (
+        emails: [Email], state: String?
+    ) {
         let query: Email.QueryMethod = try Email.QueryMethod(
             try await accountID,
-            filter: text.map { Filter([inMailbox, Email.Condition.text($0)], operator: .and) } ?? .inMailbox(mailbox.id),
+            filter: .all([.inMailbox(mailbox.id)] + conditions),
             sort: [.newestFirst],
             limit: limit,
             after: id)
@@ -60,7 +61,7 @@ public class JMAPClient {
         return (ids.compactMap { emails[$0] }, response.state)
     }
 
-    /// Whether any email may have changed since a state that ``emails(in:limit:containing:after:)`` returned.
+    /// Whether any email may have changed since a state that ``emails(in:limit:where:after:)`` returned.
     public func hasChangedEmails(since state: String) async throws -> Bool {
         do {
             let response: MethodChangesResponse = try await perform([Email.ChangesMethod(state: state, accountID: try await accountID)])
@@ -175,6 +176,17 @@ public class JMAPClient {
     public func set(_ keyword: Email.Keyword, _ isSet: Bool, for ids: [String]) async throws {
         let change: [String: Any] = ["keywords/\(keyword)": isSet ? true : NSNull()]
         _ = try await set([Email.SetMethod(updates: Dictionary(uniqueKeysWithValues: ids.map { ($0, change) }), accountID: try await accountID)])
+    }
+
+    /// Adds a keyword to every email in a mailbox that doesn't have it.
+    public func setAll(_ keyword: Email.Keyword, in mailbox: Mailbox) async throws {
+        for _ in 0..<40 {  // An end, should the server keep finding the same emails
+            let query: Email.QueryMethod = try Email.QueryMethod(
+                try await accountID, filter: .all([.inMailbox(mailbox.id), .notKeyword("\(keyword)")]), limit: 250)
+            let response: MethodQueryResponse = try await perform([query])
+            guard !response.ids.isEmpty else { return }
+            try await set(keyword, true, for: response.ids)
+        }
     }
 
     private func add(_ message: Data, to mailbox: Mailbox, keywords: [Email.Keyword]) async throws -> String {
@@ -305,6 +317,10 @@ public class JMAPClient {
 }
 
 extension Filter {
+    static func all(_ conditions: [Email.Condition]) -> Self {
+        Self(conditions, operator: .and)
+    }
+
     static func inMailbox(_ id: String) -> Self {
         Self([
             Email.Condition.inMailbox(id)

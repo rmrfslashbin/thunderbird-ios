@@ -77,9 +77,10 @@ struct MessagePager: View {
                 .disabled(next == nil)
                 if let account, let mailbox {
                     Menu("more_button", systemImage: "ellipsis") {
-                        let buttons: MailActionButtons = MailActionButtons(actions: actions, email: current, mailbox: mailbox, account: account)
+                        let buttons: MailActionButtons = MailActionButtons(actions: actions, emails: [current], mailbox: mailbox, account: account)
                         buttons.read
                         buttons.flag
+                        buttons.junk
                     }
                     .disabled(actions.isGone(email))
                 }

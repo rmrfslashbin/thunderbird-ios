@@ -320,10 +320,14 @@ public class IMAPClient {
     ///
     /// - Parameters:
     ///   - text: Words that all have to be in the message; `nil` to find every message.
+    ///   - isUnseen: Only find messages that weren't read.
+    ///   - isFlagged: Only find messages with a flag.
     ///   - uid: Only find messages that are older than this one.
-    public func search(_ text: String? = nil, before uid: UID? = nil) async throws -> [UID] {
+    public func search(_ text: String? = nil, isUnseen: Bool = false, isFlagged: Bool = false, before uid: UID? = nil) async throws -> [UID] {
         logger?.info("Searching…")
         var keys: [SearchKey] = [.undeleted]
+        if isUnseen { keys.append(.unseen) }
+        if isFlagged { keys.append(.flagged) }
         if let uid {
             guard uid.rawValue > 1 else { return [] }
             keys.append(.uid(.range(UID(rawValue: 1)...UID(rawValue: uid.rawValue - 1))))

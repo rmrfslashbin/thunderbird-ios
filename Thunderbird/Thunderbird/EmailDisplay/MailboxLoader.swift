@@ -23,6 +23,16 @@ final class MailboxLoader {
         case emails([Email])
     }
 
+    /// Which of the mailbox's emails to show.
+    struct Search: Equatable {
+        /// Words that have to be in them.
+        var text: String = ""
+        var filter: EmailFilter = .all
+
+        /// Whether it finds the whole mailbox.
+        var isEmpty: Bool { text.isEmpty && filter == .all }
+    }
+
     /// A failed refresh of a mailbox whose emails are still shown. Presented above the list; the emails stay.
     private(set) var refreshError: Error?
     /// Why older emails couldn't be loaded. Presented at the end of the list.
@@ -64,7 +74,7 @@ final class MailboxLoader {
     private var mailbox: Listing = Listing()
     private var results: Listing?  // While searching
     private var shown: MailboxSelection?
-    private var search: String = ""
+    private var search: Search = Search()
     private var isLoadingOlder: Bool = false
 
     private var listing: Listing {
@@ -82,11 +92,13 @@ final class MailboxLoader {
     /// Whether the mailbox has emails after the last one shown.
     var hasOlder: Bool { listing.hasOlder }
 
-    /// Change an email that is shown.
-    func update(_ id: Email.ID, _ change: (inout Email) -> Void) {
+    /// Change emails that are shown.
+    func update(_ ids: Set<Email.ID>, _ change: (inout Email) -> Void) {
         func update(_ listing: inout Listing) {
-            guard case .emails(var emails) = listing.content, let index: Int = emails.firstIndex(where: { $0.id == id }) else { return }
-            change(&emails[index])
+            guard case .emails(var emails) = listing.content else { return }
+            for index in emails.indices where ids.contains(emails[index].id) {
+                change(&emails[index])
+            }
             listing.content = .emails(emails)
         }
         update(&mailbox)
@@ -115,7 +127,7 @@ final class MailboxLoader {
     ///   - search: What to search for; empty to show the whole mailbox.
     ///   - fetch: Returns the newest emails, at most the given number, or `nil` if nothing changed since the page that is
     ///     shown.
-    func load(_ selection: MailboxSelection, search: String = "", fetch: (Int, EmailPage?) async throws -> EmailPage?) async {
+    func load(_ selection: MailboxSelection, search: Search = Search(), fetch: (Int, EmailPage?) async throws -> EmailPage?) async {
         if shown != selection {
             shown = selection
             mailbox = Listing()  // Never show, or open, the previous mailbox's emails under the new one's name
