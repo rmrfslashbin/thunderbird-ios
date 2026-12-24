@@ -79,7 +79,8 @@ public enum ContentDisposition: CustomStringConvertible, Equatable, RawRepresent
             lazy var formatter: RFC822DateFormatter = RFC822DateFormatter()
             var rawValue: [String] = []
             if let filename {
-                if filename.ascii != nil {
+                // Quotes, backslashes and line breaks could end the value early
+                if filename.utf8.allSatisfy({ $0 >= 0x20 && $0 < 0x7F && $0 != UInt8(ascii: "\"") && $0 != UInt8(ascii: "\\") }) {
                     rawValue.append("\(String.filename)=\"\(filename)\"")
                 } else {
                     rawValue.append("\(String.filename)*=UTF-8''\(filename.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")")

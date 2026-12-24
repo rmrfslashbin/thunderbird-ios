@@ -27,4 +27,9 @@ extension UIDSet {
     init(_ uid: UID) {
         self.init(range: MessageIdentifierRange(uid))
     }
+
+    /// The messages with these UIDs, or `nil` if there are none.
+    public init?(_ uids: [UID]) {
+        self.init(set: MessageIdentifierSet(uids.map { MessageIdentifierRange($0) }))
+    }
 }

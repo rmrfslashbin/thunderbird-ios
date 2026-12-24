@@ -63,6 +63,89 @@ public class JMAPClient {
             try session.downloadURL(account: id, blob: email.blobID, name: "message.eml", type: "message/rfc822"), authorization: authorization)
     }
 
+    /// Sends a message and moves it to the Sent mailbox.
+    ///
+    /// - Parameters:
+    ///   - message: The email's source. The server removes a Bcc header before it sends the email.
+    ///   - sender: The address to send as.
+    ///   - recipients: Everyone who receives it.
+    /// - Returns: Whether the email is in the Sent mailbox.
+    /// - Throws: ``JMAPError/deliveryUnknown`` if the connection ended before the server confirmed; after any other error the
+    ///   email wasn't sent.
+    public func send(_ message: Data, from sender: String, to recipients: [String]) async throws -> Bool {
+        let accountID: String = try await accountID
+        guard try await currentSession.capability(for: .submission) != nil else {
+            throw JMAPError.set(.forbiddenToSend)
+        }
+        let response: MethodGetResponse = try await perform([Identity.GetMethod(accountID: accountID)])
+        guard let identity: Identity = try response.decode([Identity].self).first(where: { $0.covers(sender) }) else {
+            throw JMAPError.set(.forbiddenFrom)
+        }
+        let mailboxes: [Mailbox] = try await mailboxes()
+        let sent: Mailbox? = mailboxes.first { $0.role == .sent }
+        guard let start: Mailbox = mailboxes.first(where: { $0.role == .drafts }) ?? sent ?? mailboxes.first else {
+            throw JMAPError.set(.notFound)
+        }
+        let emailID: String = try await add(message, to: start, keywords: [.draft, .seen])
+        var changes: [String: Any] = ["keywords/\(Email.Keyword.draft)": NSNull()]
+        if let sent, sent != start {
+            changes["mailboxIds/\(start.id)"] = NSNull()
+            changes["mailboxIds/\(sent.id)"] = true
+        }
+        let submission: SubmissionMethod = SubmissionMethod(
+            emailID: emailID, identityID: identity.id, sender: sender, recipients: recipients, changes: changes, accountID: accountID)
+        do {
+            // The second response is about the changes to the email
+            let responses: [MethodSetResponse] = try await perform([submission]).compactMap { $0 as? MethodSetResponse }
+            if let error: SetError = responses.first?.notCreated.values.first {
+                throw JMAPError.set(error)
+            }
+            guard responses.first?.created.isEmpty == false else {
+                throw JMAPError.deliveryUnknown
+            }
+            return sent != nil && responses.dropFirst().allSatisfy(\.notUpdated.isEmpty)
+        } catch let error as URLError where ![.notConnectedToInternet, .cannotConnectToHost, .cannotFindHost, .secureConnectionFailed].contains(error.code) {
+            throw JMAPError.deliveryUnknown
+        } catch JMAPError.deliveryUnknown {
+            throw JMAPError.deliveryUnknown
+        } catch {
+            try? await destroy(emails: [emailID])  // Not sent, and the text is still with the person who wrote it
+            throw error
+        }
+    }
+
+    /// Saves a message in the Drafts mailbox.
+    public func saveDraft(_ message: Data) async throws {
+        guard let drafts: Mailbox = try await mailboxes().first(where: { $0.role == .drafts }) else {
+            throw JMAPError.set(.notFound)
+        }
+        _ = try await add(message, to: drafts, keywords: [.draft, .seen])
+    }
+
+    /// Deletes emails for good.
+    public func destroy(emails ids: [String]) async throws {
+        _ = try await set([Email.SetMethod(destroys: ids, accountID: try await accountID)])
+    }
+
+    /// Adds a keyword to emails, or removes it.
+    public func set(_ keyword: Email.Keyword, _ isSet: Bool, for ids: [String]) async throws {
+        let change: [String: Any] = ["keywords/\(keyword)": isSet ? true : NSNull()]
+        _ = try await set([Email.SetMethod(updates: Dictionary(uniqueKeysWithValues: ids.map { ($0, change) }), accountID: try await accountID)])
+    }
+
+    private func add(_ message: Data, to mailbox: Mailbox, keywords: [Email.Keyword]) async throws -> String {
+        let accountID: String = try await accountID
+        let blobID: String = try await URLSession.jmap.jmapUpload(
+            message, type: "message/rfc822", to: try await currentSession.uploadURL(account: accountID), authorization: authorization)
+        let response: MethodSetResponse = try await set([
+            Email.ImportMethod(blobID: blobID, mailboxID: mailbox.id, keywords: keywords, accountID: accountID)
+        ])
+        guard let id: String = (response.created["message"] as? [String: Any])?["id"] as? String else {
+            throw JMAPError.underlying(URLError(.cannotDecodeContentData))
+        }
+        return id
+    }
+
     /// Create a new mailbox.
     @discardableResult public func create(mailbox: Mailbox) async throws -> MethodSetResponse? {
         let accountID: String = try await accountID

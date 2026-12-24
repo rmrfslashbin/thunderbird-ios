@@ -9,7 +9,6 @@
 /* Begin PBXBuildFile section */
 		15501F1C2F9666AB0041B309 /* BoltUI in Frameworks */ = {isa = PBXBuildFile; productRef = 15501F1B2F9666AB0041B309 /* BoltUI */; };
 		15501F1E2F9666AB0041B309 /* Core in Frameworks */ = {isa = PBXBuildFile; productRef = 15501F1D2F9666AB0041B309 /* Core */; };
-		FEFA29FB2FF6AAF700C8210B /* InfomaniakRichHTMLEditor in Frameworks */ = {isa = PBXBuildFile; productRef = FEFA29FA2FF6AAF700C8210B /* InfomaniakRichHTMLEditor */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -32,7 +31,6 @@
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				Assets.xcassets,
-				Util/Helpers/SmartDateFormatter.swift,
 			);
 			target = 1521D8232D9C4D6300C4DFDF /* ThunderbirdTests */;
 		};
@@ -68,7 +66,6 @@
 			buildActionMask = 2147483647;
 			files = (
 				15501F1C2F9666AB0041B309 /* BoltUI in Frameworks */,
-				FEFA29FB2FF6AAF700C8210B /* InfomaniakRichHTMLEditor in Frameworks */,
 				15501F1E2F9666AB0041B309 /* Core in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -131,7 +128,6 @@
 			packageProductDependencies = (
 				15501F1B2F9666AB0041B309 /* BoltUI */,
 				15501F1D2F9666AB0041B309 /* Core */,
-				FEFA29FA2FF6AAF700C8210B /* InfomaniakRichHTMLEditor */,
 			);
 			productName = Thunderbird;
 			productReference = 1521D8162D9C4D6200C4DFDF /* Thunderbird.app */;
@@ -191,7 +187,6 @@
 			packageReferences = (
 				1560FEE62DDF611F00F6295C /* XCLocalSwiftPackageReference "../Bolt" */,
 				15CB123B2F71854C002C0DA6 /* XCLocalSwiftPackageReference "../Core" */,
-				FEFA29E32FF59CD800C8210B /* XCRemoteSwiftPackageReference "swift-rich-html-editor" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 1521D8172D9C4D6200C4DFDF /* Products */;
@@ -556,14 +551,6 @@
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCRemoteSwiftPackageReference section */
-		FEFA29E32FF59CD800C8210B /* XCRemoteSwiftPackageReference "swift-rich-html-editor" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/thunderbird/swift-rich-html-editor";
-			requirement = {
-				branch = main;
-				kind = branch;
-			};
-		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -574,11 +561,6 @@
 		15501F1D2F9666AB0041B309 /* Core */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = Core;
-		};
-		FEFA29FA2FF6AAF700C8210B /* InfomaniakRichHTMLEditor */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = FEFA29E32FF59CD800C8210B /* XCRemoteSwiftPackageReference "swift-rich-html-editor" */;
-			productName = InfomaniakRichHTMLEditor;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

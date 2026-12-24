@@ -12,10 +12,11 @@ struct EmailCellView: View {
 
     @ScaledMetric(relativeTo: .headline) private var dotSize: CGFloat = 10.0
 
-    private var date: String? {
-        (email.received ?? email.sent).map {
-            SmartDateFormatter().dateFormatter(date: $0, isSmartDate: true)
-        }
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
+
+    // Next to each other, or below each other when the text is very large
+    private var senderAndDate: AnyLayout {
+        dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
     }
 
     // MARK: View
@@ -27,14 +28,19 @@ struct EmailCellView: View {
                 .accessibilityLabel("unread_label")
                 .accessibilityHidden(!email.isUnread)
             VStack(alignment: .leading, spacing: 2.0) {
-                HStack(alignment: .firstTextBaseline) {
+                senderAndDate {
                     Text(verbatim: email.senderName)
                         .font(.body.weight(email.isUnread ? .semibold : .regular))
                         .lineLimit(1)
-                    Spacer()
-                    if let date {
-                        Text(verbatim: date)
-                            .font(.footnote)
+                    if !dynamicTypeSize.isAccessibilitySize {
+                        Spacer(minLength: 0.0)
+                    }
+                    if let date: Date = email.received ?? email.sent {
+                        Text(verbatim: date.timestamp)
+                            .accessibilityLabel(date.spoken)
+                            .font(.caption)
+                            .monospacedDigit()
+                            .minimumScaleFactor(0.6)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                             .layoutPriority(1.0)

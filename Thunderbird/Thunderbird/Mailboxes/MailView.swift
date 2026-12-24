@@ -13,6 +13,8 @@ struct MailView: View {
     @Environment(AccountManager.self) private var accountManager: AccountManager
     @State private var column: NavigationSplitViewColumn = .content
     @State private var selection: MailboxSelection?
+    @State private var unfinished: UnfinishedMessage.Saved?
+    @State private var finishedMessages: Int = 0
 
     // Made once so its `id` doesn't change and restart the load
     private static let inbox: Mailbox = Mailbox("INBOX", role: .inbox)
@@ -33,9 +35,22 @@ struct MailView: View {
                 column = .content
             }
         } content: {
-            EmailListView(shown: shown, account: shown.flatMap { accountManager.account(for: $0.accountID) })
+            EmailListView(shown: shown, account: shown.flatMap { accountManager.account(for: $0.accountID) }, version: finishedMessages)
         } detail: {
             ContentUnavailableView("email_none_selected", systemImage: "envelope")
+        }
+        .environment(\.compose) { message in
+            unfinished = UnfinishedMessage.Saved(message: message, isSending: false)
+        }
+        .sheet(item: $unfinished) { saved in
+            ComposeView(saved.message, wasSending: saved.isSending) {
+                finishedMessages += 1
+            }
+        }
+        .task {
+            // A message that was being written when the app was closed
+            guard let saved: UnfinishedMessage.Saved = await UnfinishedMessage.shared.load(), accountManager.account(for: saved.message.accountID) != nil else { return }
+            unfinished = saved
         }
     }
 }

@@ -1,0 +1,138 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at http://mozilla.org/MPL/2.0/
+
+import Core
+import SwiftUI
+
+/// Recipients, one after another, and room to type the next. A comma, a space or return finishes an address.
+struct AddressField: View {
+    init(
+        _ title: LocalizedStringKey, field: ComposeView.Field, addresses: Binding<[EmailAddress]>, typed: Binding<String?>,
+        focus: FocusState<ComposeView.Field?>.Binding
+    ) {
+        self.title = title
+        self.field = field
+        self.focus = focus
+        _addresses = addresses
+        _typed = typed
+    }
+
+    @Binding private var addresses: [EmailAddress]
+    @Binding private var typed: String?
+    private let title: LocalizedStringKey
+    private let field: ComposeView.Field
+    private let focus: FocusState<ComposeView.Field?>.Binding
+
+    private func add() {
+        addresses += EmailAddress.list(typed ?? "")
+        typed = nil
+    }
+
+    // Back to text, to correct it
+    private func edit(_ index: Int) {
+        let address: EmailAddress = addresses.remove(at: index)
+        add()
+        typed = "\(address)"
+        focus.wrappedValue = field
+    }
+
+    private func addFinished(_ text: String) {
+        let isFinished: Bool = text.contains("@") && text.last.map { ",;\n ".contains($0) } == true
+        // "Ann Lee <ann@" can still go on after a space, but not after its closing bracket
+        guard isFinished, text.last != " " || !text.contains("<") || text.contains(">"), EmailAddress.list(text).allSatisfy(\.canReceive) else { return }
+        add()
+    }
+
+    // MARK: View
+    var body: some View {
+        HStack(alignment: .top) {
+            Text(title)
+                .foregroundStyle(.secondary)
+                .frame(minHeight: 44.0)
+                .accessibilityHidden(true)
+            WrappingLayout {
+                ForEach(Array(addresses.enumerated()), id: \.offset) { index, address in
+                    Button {
+                        edit(index)
+                    } label: {
+                        AddressLabel(address: address)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("compose_edit_address")
+                }
+                TextField(
+                    title,
+                    text: Binding {
+                        typed ?? ""
+                    } set: {
+                        typed = $0
+                    }, prompt: Text(verbatim: "")
+                )
+                .focused(focus, equals: field)
+                .autocorrectionDisabled()
+                .textContentType(.emailAddress)
+                #if os(iOS)
+                .keyboardType(.emailAddress)
+                .textInputAutocapitalization(.never)
+                #endif
+                .submitLabel(.next)
+                .onSubmit {
+                    add()
+                    focus.wrappedValue = field == .to || field == .cc ? field : .subject
+                }
+                .onChange(of: typed) { addFinished(typed ?? "") }
+                .onChange(of: focus.wrappedValue) { old, new in
+                    if old == field, new != field { add() }
+                }
+                .frame(minHeight: 44.0)
+            }
+        }
+    }
+}
+
+private struct AddressLabel: View {
+    let address: EmailAddress
+
+    // MARK: View
+    var body: some View {
+        HStack(spacing: 4.0) {
+            if !address.canReceive {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .accessibilityLabel("compose_invalid_address")
+            }
+            Text(verbatim: address.label.flatMap { $0.isEmpty ? nil : $0 } ?? address.value)
+                .lineLimit(1)
+        }
+        .foregroundStyle(address.canReceive ? AnyShapeStyle(.primary) : AnyShapeStyle(.red))
+        .padding(.horizontal, 10.0)
+        .padding(.vertical, 5.0)
+        .background(.quaternary, in: .capsule)
+        .frame(minHeight: 44.0)
+        .contentShape(.rect)
+    }
+}
+
+extension EmailAddress {
+    /// Whether mail can be sent to the address.
+    var canReceive: Bool { (try? envelopeAddress) != nil }
+
+    /// The addresses in text such as `ann@example.com, "Lee, Bob" <bob@example.com>`.
+    static func list(_ text: String) -> [Self] {
+        var addresses: [Self] = []
+        var piece: String = ""
+        for character in text {
+            // A comma before the address belongs to the name
+            if ",;\n".contains(character), piece.contains("@") {
+                addresses.append(Self(piece))
+                piece = ""
+            } else {
+                piece.append(character)
+            }
+        }
+        if !piece.trimmingCharacters(in: CharacterSet(charactersIn: ",; \n")).isEmpty {
+            addresses.append(Self(piece))
+        }
+        return addresses.map { Self($0.value, label: $0.label?.trimmingCharacters(in: CharacterSet(charactersIn: "\" "))) }
+    }
+}
