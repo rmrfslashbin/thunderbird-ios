@@ -54,7 +54,7 @@ struct OutgoingMessageTests {
     @Test(arguments: ["a.pdf", "Größe.pdf", "say \"hi\".txt", "a\r\nBcc: x@example.com", "back\\slash.txt", ""]) func email_keepsFiles(_ name: String) throws {
         var message: OutgoingMessage = OutgoingMessage(from: account)
         message.to = ["bob@example.com"]
-        message.text = "Voilà"
+        message.plainText = "Voilà"
         let data: Data = Data((0..<1000).map { UInt8($0 % 256) })
         message.files = [OutgoingMessage.File(name: name, type: "application/pdf", data: data)]
         let source: Data = try message.email(from: "me@example.com").message()
@@ -124,5 +124,56 @@ struct OutgoingMessageTests {
         #expect(account.sender?.value == "I@example.com")
         account.identities.removeLast()
         #expect(account.sender?.value == "login@example.com")
+    }
+
+    //Expect: Send formatted text in both versions, next to the files, and read it back the same to continue a draft.
+    @Test(arguments: [
+        [TextRun("Hi "), TextRun("Bob", style: .bold), TextRun(",\n\nall "), TextRun("of it", style: [.bold, .italic, .underline, .strikethrough]), TextRun(" <b>&amp;\n")],
+        [TextRun("  two  spaces\u{A0}\n "), TextRun("a", style: .italic), TextRun("\n\nAnn wrote:\n> one\n>> two\n>\n> three\nend")],
+        [TextRun("see "), TextRun("this", link: URL(string: "https://example.com/?a=1&b=\u{22}2")), TextRun("\n\n\n")]
+    ]) func formatting(_ runs: [TextRun]) throws {
+        var message: OutgoingMessage = OutgoingMessage(from: account)
+        message.to = ["bob@example.com"]
+        message.runs = runs
+        message.files = [OutgoingMessage.File(name: "a", type: "application/pdf", data: Data([1, 2]))]
+        #expect(try JSONDecoder().decode(OutgoingMessage.self, from: try JSONEncoder().encode(message)) == message)
+        let body: EmailBody = try EmailBody(body: try MIME.Body(try message.email(from: "me@example.com").message()))
+        #expect(body.text?.replacingOccurrences(of: "\r\n", with: "\n") == runs.map(\.text).joined().trimmingCharacters(in: .whitespacesAndNewlines))
+        #expect(body.attachments.count == 1)
+        let draft: OutgoingMessage = OutgoingMessage(draft: Email(body: body), in: account)
+        #expect(draft.runs == runs)
+        #expect(draft.draft != nil)
+    }
+
+    //Expect: Keep the text of formatted quotes. The marks themselves and line ends have no formatting.
+    @Test func formatting_quoted() throws {
+        let runs: [TextRun] = [TextRun("> x\n> y", style: .bold)]
+        #expect([TextRun](html: runs.html, text: "> x\n> y") == [TextRun("> "), TextRun("x", style: .bold), TextRun("\n> "), TextRun("y", style: .bold)])
+    }
+
+    //Expect: Write HTML that others show as intended, without anything that isn't a web or mail link.
+    @Test func html() {
+        let runs: [TextRun] = [TextRun("a <\n> b\n"), TextRun("c", style: .bold, link: URL(string: "javascript:x()")), TextRun("\nd", link: URL(string: "mailto:x@example.com"))]
+        #expect(
+            runs.html.contains(
+                "<body class=\"underveil-mail\">a &lt;<br>\n<blockquote type=\"cite\">b<br>\n</blockquote><b>c</b><br>\n<a href=\"mailto:x@example.com\">d</a></body>"))
+    }
+
+    //Expect: Keep a message plain when it has no formatting, or none any more.
+    @Test func formatting_removed() throws {
+        var message: OutgoingMessage = OutgoingMessage(from: account)
+        message.to = ["bob@example.com"]
+        message.runs = [TextRun("a", style: .bold)]
+        message.runs = [TextRun("a"), TextRun("b")]
+        #expect(message.plainText == "ab")
+        #expect(try !String(decoding: message.email(from: "me@example.com").message(), as: UTF8.self).contains("multipart"))
+    }
+
+    //Expect: Leave a draft alone that another app changed after it was written here.
+    @Test func formatting_changedElsewhere() {
+        let html: String = [TextRun("Hi", style: .bold)].html
+        #expect([TextRun](html: html, text: "Hi") == [TextRun("Hi", style: .bold)])
+        #expect([TextRun](html: html, text: "Hi!") == nil)
+        #expect([TextRun](html: html.replacing("<b>", with: "<b><img src=\"x\">"), text: "Hi") == nil)
     }
 }

@@ -70,6 +70,7 @@ struct AddressField: View {
                     }, prompt: Text(verbatim: "")
                 )
                 .focused(focus, equals: field)
+                .accessibilityLabel(title)
                 .autocorrectionDisabled()
                 .textContentType(.emailAddress)
                 #if os(iOS)

@@ -32,9 +32,9 @@ struct ComposeView: View {
     @Environment(\.dismiss) private var dismiss: DismissAction
     @Environment(\.scenePhase) private var scenePhase: ScenePhase
     @FocusState private var focus: Field?
+    @State private var format: ComposeFormat = ComposeFormat()
     @State private var message: OutgoingMessage
     @State private var typed: [Field: String] = [:]  // Addresses that aren't finished
-    @State private var selection: TextSelection?
     @State private var activity: LocalizedStringKey?
     @State private var error: Error?
     @State private var copyError: Error?
@@ -235,6 +235,7 @@ struct ComposeView: View {
                     .accessibilityHidden(true)
                 TextField("subject_header", text: $message.subject, prompt: Text(verbatim: ""))
                     .focused($focus, equals: .subject)
+                    .accessibilityLabel("subject_header")
                     .submitLabel(.next)
                     .onSubmit { focus = .text }
             }
@@ -276,7 +277,7 @@ struct ComposeView: View {
                 VStack(spacing: 0.0) {
                     addresses
                     files
-                    TextEditor(text: $message.text, selection: $selection)
+                    ComposeEditor($message, format: format)
                         .focused($focus, equals: .text)
                         .scrollDisabled(true)
                         .scrollContentBackground(.hidden)
@@ -288,6 +289,9 @@ struct ComposeView: View {
                 }
             }
             .scrollDismissesKeyboard(.interactively)
+            .safeAreaInset(edge: .bottom, spacing: 0.0) {
+                if focus == .text, format.current != nil { ComposeFormatBar(format) }
+            }
             .disabled(activity != nil)
             .overlay {
                 if let activity {
@@ -360,7 +364,6 @@ struct ComposeView: View {
             if message.to.isEmpty {
                 focus = .to
             } else {
-                selection = TextSelection(insertionPoint: message.text.startIndex)  // Above the quoted text
                 focus = .text
             }
         }
