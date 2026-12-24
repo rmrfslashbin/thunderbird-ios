@@ -38,6 +38,9 @@ struct GeneralSettingsView: View {
                     }
                     #endif
                 }
+                #if os(iOS)
+                NewMailNotificationsSection()
+                #endif
                 UnreadBadgeSection()
                 Section {
                     LabeledContent("about_version", value: version)

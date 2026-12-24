@@ -17,7 +17,45 @@ struct MailView: View {
     @State private var unfinished: UnfinishedMessage.Saved?
     @State private var finishedMessages: Int = 0
     @State private var actions: MailActions = MailActions(MailboxLoader(cache: .shared))
+    @State private var opened: Opened?
     @Environment(\.scenePhase) private var scenePhase: ScenePhase
+
+    // A message that was opened from outside the list
+    private struct Opened: Hashable {
+        let email: Email
+        let account: Account
+
+        // MARK: Hashable
+        static func == (lhs: Self, rhs: Self) -> Bool { lhs.email.id == rhs.email.id && lhs.account.id == rhs.account.id }
+        func hash(into hasher: inout Hasher) { hasher.combine(email.id) }
+    }
+
+    #if os(iOS)
+    // The link names the account as its server does, so the servers have to be asked
+    private func open(_ link: MailLink) async {
+        var problem: Error?
+        for account in accountManager.allAccounts {
+            do {
+                guard try await account.matches(link) else { continue }
+                selection = MailboxSelection(accountID: account.id, mailbox: Self.inbox)
+                column = .content
+                guard link.messageID != nil else { return }
+                guard let email: Email = try await account.email(for: link) else {
+                    problem = problem ?? JMAPError.underlying(URLError(.resourceUnavailable))
+                    continue
+                }
+                guard !Task.isCancelled else { return }
+                opened = Opened(email: email, account: account)
+                return
+            } catch is CancellationError {
+                return
+            } catch {
+                problem = error
+            }
+        }
+        actions.error = problem.map { AccountError($0) ?? $0 }
+    }
+    #endif
 
     // When any of these changes, there may be other mailboxes or numbers of unread emails
     private struct Counted: Equatable {
@@ -51,12 +89,22 @@ struct MailView: View {
             }
         } content: {
             EmailListView(shown: shown, account: shown.flatMap { accountManager.account(for: $0.accountID) }, actions: actions, version: finishedMessages)
+                .navigationDestination(item: $opened) { opened in
+                    MessagePager(opened.email, account: opened.account, mailbox: Self.inbox, actions: actions) {}
+                }
         } detail: {
             ContentUnavailableView("email_none_selected", systemImage: "envelope")
         }
         .environment(\.compose) { message in
             unfinished = UnfinishedMessage.Saved(message: message, isSending: false)
         }
+        #if os(iOS)
+        .task(id: NewMailNotifications.shared.link) {
+            guard let link: MailLink = NewMailNotifications.shared.link else { return }
+            await open(link)
+            if !Task.isCancelled { NewMailNotifications.shared.link = nil }
+        }
+        #endif
         .onChange(of: scenePhase) {
             if scenePhase == .background { actions.commitNow() }  // The app may not come back
         }

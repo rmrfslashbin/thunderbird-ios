@@ -45,6 +45,11 @@ public final class UnifiedMailboxManager {
         return mailboxManagers.flatMap(\.mailboxes).filter { $0.role == .inbox }.compactMap(\.unreadEmails).reduce(0, +)
     }
 
+    /// The number of unread emails in one account's inbox; `nil` until its mailboxes are known.
+    public func unreadInInbox(of account: Account) -> Int? {
+        mailboxManager(for: account)?.mailboxes.first { $0.role == .inbox }?.unreadEmails
+    }
+
     /// Refresh every account's mailboxes, one account after another.
     ///
     /// Each manager keeps its own error; one account failing doesn't stop the rest.

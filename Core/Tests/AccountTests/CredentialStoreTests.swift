@@ -4,12 +4,13 @@
 
 @testable import Account
 import Foundation
+import NewMail
 import Testing
 
 @Suite(.serialized) struct CredentialStoreTests {
     private let space: URLProtectionSpace = URLProtectionSpace(host: "credential-store.test", port: 0, protocol: nil, realm: nil, authenticationMethod: nil)
     private let user: String = "store-test@example.com"
-    private var store: CredentialStore { CredentialStore(service: "mail-account-test", space: space) }
+    private var store: CredentialStore { CredentialStore(keychain: Keychain(service: "mail-account-test"), space: space) }
 
     //Expect: Keep one credential for each user, until it's deleted.
     @Test func set() {

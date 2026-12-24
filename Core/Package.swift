@@ -51,6 +51,11 @@ let package: Package = Package(
                 "MIME"
             ]),
         .library(
+            name: "NewMail",
+            targets: [
+                "NewMail"
+            ]),
+        .library(
             name: "SMTP",
             targets: [
                 "SMTP"
@@ -74,6 +79,7 @@ let package: Package = Package(
                 "IMAP",
                 "JMAP",
                 "MIME",
+                "NewMail",
                 "SMTP"
             ]),
         .testTarget(
@@ -146,6 +152,17 @@ let package: Package = Package(
             ],
             resources: [
                 .process("Resources")
+            ]),
+        .target(
+            name: "NewMail",
+            dependencies: [
+                "EmailAddress",
+                "JMAP"
+            ]),
+        .testTarget(
+            name: "NewMailTests",
+            dependencies: [
+                "NewMail"
             ]),
         .target(
             name: "SMTP",

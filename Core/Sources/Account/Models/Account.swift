@@ -9,6 +9,7 @@
 @_exported import MIME
 @_exported import SMTP
 import Foundation
+import NewMail
 
 /// Represents a user email account, including configuration, identities, servers, and authorization information.
 ///
@@ -571,6 +572,25 @@ extension Account {
                 return Email(message, source: try await client.source(of: message))
             }
         }
+    }
+}
+
+extension Account {
+    /// The email that a link names, without its body.
+    ///
+    /// - Returns: `nil` if the link is about another account, or the email is gone.
+    public func email(for link: MailLink) async throws -> Email? {
+        guard emailProtocol == .jmap else { return nil }
+        return try await withJMAP { client in
+            guard let id: String = link.messageID, client.mailAccountID == link.accountID else { return nil }
+            return try await client.emails([id]).first.map { Email($0) }
+        }
+    }
+
+    /// Whether a link is about this account.
+    public func matches(_ link: MailLink) async throws -> Bool {
+        guard emailProtocol == .jmap else { return false }
+        return try await withJMAP { $0.mailAccountID == link.accountID }
     }
 }
 

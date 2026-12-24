@@ -29,9 +29,9 @@ enum UnreadBadge {
         Task { try? await UNUserNotificationCenter.current().setBadgeCount(count) }
     }
 
-    /// Asks for permission, if nobody has decided yet.
+    /// Asks for permission, if nobody has decided yet. iOS asks only once, so this includes notifications.
     static func isAllowed() async -> Bool {
-        _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: .badge)
+        _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .badge, .sound])
         return await UNUserNotificationCenter.current().notificationSettings().badgeSetting == .enabled
     }
 
