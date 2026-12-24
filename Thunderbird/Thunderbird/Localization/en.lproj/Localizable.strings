@@ -289,3 +289,31 @@
 "done_button" = "Done";
 
 //Predictable folder names
+
+//Related things on Underveil
+"related_button" = "Find Related";
+"related_search %@" = "Search Underveil for “%@”";
+"related_title" = "Related";
+"related_loading" = "Searching Underveil";
+"related_none" = "Nothing Related";
+"related_none_text" = "Underveil has nothing that is close to this.";
+"related_mail" = "Mail";
+"related_mail_elsewhere" = "Mail without an arrow is not in this app’s accounts.";
+"related_tasks" = "Tasks";
+"related_notes" = "Notes";
+"related_files" = "Documents and Packages";
+"related_people" = "People";
+"related_incomplete" = "Some Things Weren’t Searched";
+"related_missing %@" = "Not searched: %@.";
+"related_unexpected" = "Underveil had a problem. Try again later.";
+"related_failed" = "Can’t Search Underveil";
+"related_done" = "Done";
+"related_task_open" = "Open in Underveil";
+"related_off" = "Search Underveil";
+"related_off_text" = "Finds mail, tasks, notes, packages and people that have to do with a message. The message’s subject, sender and the beginning of its text are sent to Underveil.";
+"related_turn_on" = "Turn On";
+"related_toggle" = "Search Underveil";
+"related_footer" = "Adds Find Related to messages, and Underveil to the search. What you search for, or the beginning of the message, is sent to Underveil when you tap the button. This needs an Underveil sign-in.";
+"related_signed_out" = "You were signed out of Underveil. Sign in again to search it.";
+"related_refused" = "This Underveil sign-in isn’t allowed to search.";
+"related_sign_in_failed %@" = "The sign-in failed. %@";

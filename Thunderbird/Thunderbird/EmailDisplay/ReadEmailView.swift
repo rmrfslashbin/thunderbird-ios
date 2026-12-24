@@ -28,6 +28,9 @@ struct ReadEmailView: View {
     @State private var showsRemoteContent: Bool = false
     @State private var isMoving: Bool = false
     @State private var isDeleting: Bool = false
+    #if os(iOS)
+    @State private var related: RelatedQuery?
+    #endif
     @Environment(\.dismiss) private var dismiss: DismissAction
     private let account: Account?
     private let place: MailPlace?
@@ -129,6 +132,11 @@ struct ReadEmailView: View {
                         Button("move_button", systemImage: "folder") { isMoving = true }
                     }
                     Spacer()
+                    #if os(iOS)
+                    Button("related_button", systemImage: "text.magnifyingglass") { related = RelatedQuery(email) }
+                        .disabled(!isLoaded)
+                    Spacer()
+                    #endif
                     Menu("reply_button", systemImage: "arrowshape.turn.up.left") {
                         answers(account)
                         #if os(iOS)
@@ -164,6 +172,9 @@ struct ReadEmailView: View {
                 }
             }
         }
+        #if os(iOS)
+        .sheet(item: $related) { RelatedView(query: $0) }
+        #endif
         .confirmationDialog("delete_title", isPresented: $isDeleting, titleVisibility: .visible) {
             Button("delete_button", role: .destructive) {
                 guard let actions, let place else { return }

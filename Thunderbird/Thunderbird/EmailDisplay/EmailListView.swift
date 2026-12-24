@@ -32,6 +32,9 @@ struct EmailListView: View {
     @State private var selected: Set<Email.ID> = []
     @State private var isMarkingAll: Bool = false
     @State private var expanded: Set<Email.ID> = []  // Emails whose conversation is open
+    #if os(iOS)
+    @State private var related: RelatedQuery?
+    #endif
     @AppStorage("groupsConversations") private var groupsConversations: Bool = true
     private let actions: MailActions
     private let version: Int
@@ -214,7 +217,12 @@ struct EmailListView: View {
                 if trimmedSearch.isEmpty {
                     nothing
                 } else {
-                    ContentUnavailableView.search(text: trimmedSearch)
+                    VStack {
+                        ContentUnavailableView.search(text: trimmedSearch)
+                            .fixedSize(horizontal: false, vertical: true)
+                        relatedButton
+                            .buttonStyle(.bordered)
+                    }
                 }
             }
         case .failed(let error):
@@ -236,6 +244,7 @@ struct EmailListView: View {
                 if let error: Error = loader.refreshError {
                     outdated(error)
                 }
+                if !trimmedSearch.isEmpty, !isSelecting { relatedButton }
                 ForEach(conversations) { conversation in
                     rows(conversation)
                 }
@@ -254,6 +263,15 @@ struct EmailListView: View {
                 }
             }
         }
+    }
+
+    // Asks more than the mail server, which only finds words. First, since the list may go on and on.
+    @ViewBuilder private var relatedButton: some View {
+        #if os(iOS)
+        if RelatedSearchSetting.shared.isOn {
+            Button("related_search \(trimmedSearch)", systemImage: "text.magnifyingglass") { related = RelatedQuery(trimmedSearch) }
+        }
+        #endif
     }
 
     @ViewBuilder private var nothing: some View {
@@ -477,7 +495,10 @@ struct EmailListView: View {
                     stopSelecting()
                 }
             }
-            .error($draftError)
+            #if os(iOS)
+        .sheet(item: $related) { RelatedView(query: $0) }
+        #endif
+        .error($draftError)
     }
 }
 

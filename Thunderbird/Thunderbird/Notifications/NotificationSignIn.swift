@@ -10,7 +10,8 @@ import OSLog
 import SwiftUI
 import UIKit
 
-/// The sign-in to the service that notifies this device about new mail. It has nothing to do with the mail accounts.
+/// The sign-in to Underveil, for notifications about new mail and for ``RelatedSearch``. It has nothing to do with the mail
+/// accounts.
 @MainActor
 final class NotificationSignIn {
     static let shared: NotificationSignIn = NotificationSignIn()

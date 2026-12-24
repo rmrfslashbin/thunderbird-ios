@@ -121,13 +121,13 @@ extension MessageWebView: UIViewRepresentable {
     func makeUIView(context: Context) -> HeaderWebView {
         let view: HeaderWebView = HeaderWebView(webView: Coordinator.webView())
         view.webView.navigationDelegate = context.coordinator
-        view.header.rootView = AnyView(header)
+        view.show(header)
         return view
     }
 
     func updateUIView(_ view: HeaderWebView, context: Context) {
         context.coordinator.openURL = openURL
-        view.header.rootView = AnyView(header.environment(\.self, context.environment))
+        view.show(header.environment(\.self, context.environment))
         view.setNeedsLayout()
         context.coordinator.load(document, in: view.webView)
     }
@@ -136,7 +136,7 @@ extension MessageWebView: UIViewRepresentable {
 /// A web view with a SwiftUI header in the space above its page.
 final class HeaderWebView: UIView {
     let webView: WKWebView
-    let header: UIHostingController<AnyView> = UIHostingController(rootView: AnyView(EmptyView()))
+    private let header: UIHostingController<AnyView> = UIHostingController(rootView: AnyView(EmptyView()))
 
     init(webView: WKWebView) {
         self.webView = webView
@@ -151,6 +151,18 @@ final class HeaderWebView: UIView {
 
     @available(*, unavailable) required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+
+    func show(_ content: some View) {
+        header.rootView = AnyView(
+            content
+                .fixedSize(horizontal: false, vertical: true)
+                // Parts of it load later, or change when they are tapped, and the page has to make room
+                .onGeometryChange(for: CGFloat.self) {
+                    $0.size.height
+                } action: { [weak self] _ in
+                    self?.setNeedsLayout()
+                })
     }
 
     // MARK: UIView
