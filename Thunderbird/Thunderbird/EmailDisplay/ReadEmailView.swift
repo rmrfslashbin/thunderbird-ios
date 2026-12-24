@@ -13,7 +13,11 @@ struct ReadEmailView: View {
     /// - Parameters:
     ///   - email: The email to show, from the list.
     ///   - account: The account to fetch the email's body from; `nil` to show only what `email` holds.
-    init(_ email: Email, account: Account?) {
+    ///   - mailbox: The mailbox the email is in, to move it from there.
+    ///   - actions: Changes the email; `nil` if it can only be read.
+    init(_ email: Email, account: Account?, mailbox: Mailbox? = nil, actions: MailActions? = nil) {
+        self.mailbox = mailbox
+        self.actions = actions
         self.email = email
         self.account = account
     }
@@ -23,7 +27,12 @@ struct ReadEmailView: View {
     @State private var email: Email
     @State private var phase: Phase = .loading
     @State private var showsRemoteContent: Bool = false
+    @State private var isMoving: Bool = false
+    @State private var isDeleting: Bool = false
+    @Environment(\.dismiss) private var dismiss: DismissAction
     private let account: Account?
+    private let mailbox: Mailbox?
+    private let actions: MailActions?
 
     private enum Phase {
         case loading, loaded, failed(Error)
@@ -33,7 +42,12 @@ struct ReadEmailView: View {
         phase = .loading
         do {
             if let account {
+                let wasUnread: Bool = email.isUnread
                 email = try await account.email(email)
+                if let actions, wasUnread || email.isUnread {
+                    email.set(.seen, true)
+                    actions.set(.seen, true, for: email, in: account)
+                }
             }
             phase = .loaded
         } catch is CancellationError {
@@ -89,7 +103,9 @@ struct ReadEmailView: View {
     // MARK: View
     var body: some View {
         Group {
-            if case .loaded = phase, let document: MessageDocument = email.body.flatMap({ MessageDocument($0, allowsRemoteContent: showsRemoteContent) }) {
+            if actions?.isGone(email) == true {
+                ContentUnavailableView("email_none_selected", systemImage: "envelope")  // Next to the list, on iPad
+            } else if case .loaded = phase, let document: MessageDocument = email.body.flatMap({ MessageDocument($0, allowsRemoteContent: showsRemoteContent) }) {
                 MessageWebView(document: document, openURL: openURL) { header }
                     .ignoresSafeArea(edges: .bottom)
             } else {
@@ -105,6 +121,12 @@ struct ReadEmailView: View {
         .toolbar {
             if let account {
                 ToolbarItemGroup(placement: .bottom) {
+                    if let actions, let mailbox {
+                        let buttons: MailActionButtons = MailActionButtons(actions: actions, email: email, mailbox: mailbox, account: account)
+                        buttons.archive
+                        buttons.trash { isDeleting = true }
+                        Button("move_button", systemImage: "folder") { isMoving = true }
+                    }
                     Spacer()
                     Menu("reply_button", systemImage: "arrowshape.turn.up.left") {
                         answers(account)
@@ -113,7 +135,39 @@ struct ReadEmailView: View {
                 }
             }
         }
+        .toolbar {
+            if let account, let actions, let mailbox {
+                ToolbarItem(placement: .primaryAction) {
+                    Menu("more_button", systemImage: "ellipsis") {
+                        let buttons: MailActionButtons = MailActionButtons(actions: actions, email: email, mailbox: mailbox, account: account)
+                        buttons.read
+                        buttons.flag
+                    }
+                }
+            }
+        }
+        .disabled(actions?.isGone(email) == true)
+        .onChange(of: actions?.isGone(email)) { _, isGone in
+            if isGone == true { dismiss() }
+        }
+        .onChange(of: actions?.flags(of: email)) { _, flags in
+            if let flags { email.flags = flags }
+        }
+        .sheet(isPresented: $isMoving) {
+            if let account, let actions, let mailbox {
+                MovePicker(account: account, current: mailbox) { target in
+                    actions.move(email, from: mailbox, to: .mailbox(target), in: account)
+                }
+            }
+        }
+        .confirmationDialog("delete_title", isPresented: $isDeleting, titleVisibility: .visible) {
+            Button("delete_button", role: .destructive) {
+                guard let account, let actions, let mailbox else { return }
+                actions.move(email, from: mailbox, to: .nowhere, in: account)
+            }
+        }
         .task {
+            actions?.opened(email)
             await load()
         }
     }

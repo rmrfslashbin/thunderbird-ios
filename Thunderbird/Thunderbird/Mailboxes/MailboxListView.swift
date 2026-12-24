@@ -94,6 +94,7 @@ struct MailboxListView: View {
 /// One mailbox's icon, name and number of unread emails.
 struct MailboxRowView: View {
     let row: MailboxRow
+    var showsCount: Bool = true
 
     @ScaledMetric private var indent: CGFloat = 20.0
 
@@ -106,7 +107,7 @@ struct MailboxRowView: View {
                 .foregroundStyle(.tint)
         }
         .padding(.leading, indent * CGFloat(row.depth))
-        .badge(row.folder.unreadEmails ?? 0)
+        .badge(showsCount ? row.folder.unreadEmails ?? 0 : 0)
     }
 }
 

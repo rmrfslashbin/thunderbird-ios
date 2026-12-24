@@ -174,7 +174,8 @@ extension Email {
             uid: message.uid,
             mailboxName: mailboxName,
             uidValidity: uidValidity,
-            id: message.emailID ?? message.gmailID
+            // Stays the same when the mailbox is read again, so the email can be recognized
+            id: message.emailID ?? message.gmailID ?? message.uid.map { "\(mailboxName ?? "").\(uidValidity.map { "\(UInt32($0))" } ?? "").\($0.rawValue)" }
         )
     }
 

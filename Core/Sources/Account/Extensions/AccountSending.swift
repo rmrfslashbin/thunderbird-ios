@@ -88,6 +88,31 @@ extension Account {
         }
     }
 
+    /// Moves emails to the mailbox for a purpose, such as the archive. It's created if there is none.
+    public func move(_ emails: [EmailReference], from source: Mailbox, to role: Mailbox.Role) async throws {
+        try await move(emails, from: source, to: try await mailbox(role))
+    }
+
+    /// Moves emails from one mailbox to another.
+    public func move(_ emails: [EmailReference], from source: Mailbox, to target: Mailbox) async throws {
+        switch emailProtocol {
+        case .imap:
+            try await withSelected(emails) { client, uids in
+                try await client.move(uids, to: IMAP.Mailbox.Name(target.name))
+            }
+        case .jmap:
+            try await withJMAP { client in
+                // The inbox's id may not be known yet; see `emails(in:)`
+                let inbox: JMAP.Mailbox? = source.role == .inbox || target.role == .inbox ? try await client.mailboxes().first { $0.role == .inbox } : nil
+                func resolved(_ mailbox: Mailbox) -> JMAP.Mailbox {
+                    mailbox.role == .inbox ? inbox ?? JMAP.Mailbox(name: mailbox.name, id: mailbox.id) : JMAP.Mailbox(name: mailbox.name, id: mailbox.id)
+                }
+                // An email in the trash shouldn't show up anywhere else
+                try await client.move(emails: emails.map(\.id), from: target.role == .trash ? nil : resolved(source), to: resolved(target))
+            }
+        }
+    }
+
     /// Adds a flag to emails, or removes it.
     public func set(_ flag: Flag, _ isSet: Bool, for emails: [EmailReference]) async throws {
         switch emailProtocol {
@@ -117,16 +142,24 @@ extension Account {
     }
 
     private func append(_ message: Data, to role: Mailbox.Role, flags: [Flag]) async throws {
-        let mailboxes: [Mailbox] = try await mailboxes()
-        // More than one can look right by its name, such as "Sent" and "Archive/Sent". The one closest to the top is meant.
-        let named: [Mailbox] = mailboxes.filter { $0.role == role }.sorted { $0.name.count < $1.name.count }
-        var name: String = role == .sent ? "Sent" : "Drafts"
-        if let mailbox: Mailbox = named.first {
-            name = mailbox.name
-        } else {
-            try await createMailbox(name)
-        }
+        let name: String = try await mailbox(role).name
         try await withIMAP { try await $0.append(message, to: IMAP.Mailbox.Name(name), flags: flags) }
+    }
+
+    // The mailbox for a purpose, which is created if there is none
+    private func mailbox(_ role: Mailbox.Role) async throws -> Mailbox {
+        let name: String = role.rawValue.capitalized
+        func find() async throws -> Mailbox? {
+            // More than one can look right by its name, such as "Sent" and "Archive/Sent". The one closest to the top is meant.
+            let mailboxes: [Mailbox] = try await mailboxes().sorted { $0.name.count < $1.name.count }
+            return mailboxes.first { $0.role == role } ?? mailboxes.first { $0.name == name && $0.parentID == nil }
+        }
+        if let mailbox: Mailbox = try await find() { return mailbox }
+        try await createMailbox(name)
+        guard let mailbox: Mailbox = try await find() else {
+            throw AccountError.jmap(.set(.notFound))
+        }
+        return mailbox
     }
 }
 

@@ -85,6 +85,9 @@ public struct Capability: CustomStringConvertible, Equatable, Hashable, RawRepre
     /// `SASL-IR`: allows the initial SASL authentication response in the `AUTHENTICATE` command.
     public static var saslIR: Self { Capability(.saslIR) }
 
+    /// `MOVE`: moves messages in one step.
+    public static var move: Self { Capability(.move) }
+
     /// `UIDPLUS`: reports UIDs assigned by APPEND/COPY and supports expunging specific UIDs.
     public static var uidPlus: Self { Capability(.uidPlus) }
 

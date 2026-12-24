@@ -1,0 +1,80 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at http://mozilla.org/MPL/2.0/
+
+import Core
+import Foundation
+import Testing
+@testable import Thunderbird
+
+@MainActor struct MailActionsTests {
+    private struct Failure: Error {}
+
+    private func actions(delay: Duration = .seconds(60)) async -> MailActions {
+        let loader: MailboxLoader = MailboxLoader()
+        await loader.load(MailboxSelection(accountID: UUID(), mailbox: Mailbox("INBOX", role: .inbox))) { [Email(id: "1"), Email(id: "2")] }
+        return MailActions(loader, delay: delay)
+    }
+
+    private func ids(_ actions: MailActions) -> [String] {
+        guard case .emails(let emails) = actions.loader.content else { return [] }
+        return emails.map(\.id).filter { !actions.hidden.contains($0) }
+    }
+
+    //Expect: Hide the email, tell the server nothing, and show it again.
+    @Test func undo() async {
+        let actions: MailActions = await actions()
+        actions.move("1", to: .archive) { Issue.record("Committed") }
+        #expect(ids(actions) == ["2"])
+        actions.undo()
+        #expect(ids(actions) == ["1", "2"])
+        #expect(actions.commitNow() == nil)
+    }
+
+    //Expect: Tell the server once, after the delay.
+    @Test func move_commitsAfterDelay() async throws {
+        let actions: MailActions = await actions(delay: .milliseconds(20))
+        await confirmation { confirm in
+            await withCheckedContinuation { continuation in
+                actions.move("1", to: .trash) {
+                    confirm()
+                    continuation.resume()
+                }
+            }
+        }
+        #expect(actions.pending == nil)
+        #expect(ids(actions) == ["2"])
+    }
+
+    //Expect: Finish the first move when a second one starts, and be able to undo only the second.
+    @Test func move_commitsPrevious() async {
+        let actions: MailActions = await actions()
+        await withCheckedContinuation { continuation in
+            actions.move("1", to: .archive) { continuation.resume() }
+            actions.move("2", to: .archive) { Issue.record("Committed") }
+        }
+        #expect(ids(actions) == [])
+        actions.undo()
+        #expect(ids(actions) == ["2"])
+    }
+
+    //Expect: Show the email again, and say why.
+    @Test func move_restoresEmail_whenServerRefuses() async {
+        let actions: MailActions = await actions()
+        actions.move("1", to: .archive) { throw Failure() }
+        await actions.commitNow()?.value
+        #expect(ids(actions) == ["1", "2"])
+        #expect(actions.error is Failure)
+    }
+
+    //Expect: Change the flag at once, and take it back if the server refuses.
+    @Test func set() async {
+        let actions: MailActions = await actions()
+        let failing: Task<Void, Never> = actions.set(.flagged, true, for: "1") { throw Failure() }
+        #expect(actions.flags(of: Email(id: "1")) == [.flagged])
+        await failing.value
+        #expect(actions.flags(of: Email(id: "1")) == [])
+        await actions.set(.seen, true, for: "1") {}.value
+        #expect(actions.flags(of: Email(id: "1")) == [.seen])
+    }
+}

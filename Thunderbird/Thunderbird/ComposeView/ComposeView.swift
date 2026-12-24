@@ -338,18 +338,3 @@ struct ComposeView: View {
         }
     }
 }
-
-/// Lets an operation finish when the app is left while it runs.
-@MainActor private func withBackgroundTime(_ operation: () async -> Void) async {
-    #if os(iOS)
-    var id: UIBackgroundTaskIdentifier = .invalid
-    id = UIApplication.shared.beginBackgroundTask {
-        UIApplication.shared.endBackgroundTask(id)
-        id = .invalid
-    }
-    await operation()
-    if id != .invalid { UIApplication.shared.endBackgroundTask(id) }
-    #else
-    await operation()
-    #endif
-}
