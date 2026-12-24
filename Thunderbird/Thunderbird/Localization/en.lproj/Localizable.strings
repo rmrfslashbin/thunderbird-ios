@@ -148,6 +148,7 @@
 "notifications_sign_in" = "Sign In Again";
 "notifications_signed_out" = "You were signed out of Underveil. Sign in again to keep notifications working on this device.";
 "notifications_toggle" = "New Mail Notifications";
+"notifications_waiting" = "Waiting for Apple to set up notifications on this device. This finishes by itself. If it takes more than a few minutes, turn Airplane Mode on and off, then try again.";
 "badge_denied" = "Badges are turned off for this app in the Settings app.";
 "badge_footer" = "Counts unread messages in your inboxes. While the app is closed, iOS decides when the number is updated.";
 "badge_open_settings" = "Open Settings";
