@@ -15,10 +15,7 @@ struct MailboxListView: View {
         self.select = select
     }
 
-    @Environment(AccountManager.self) private var accountManager: AccountManager
     @Environment(UnifiedMailboxManager.self) private var mailboxManager: UnifiedMailboxManager
-    @Environment(\.scenePhase) private var scenePhase: ScenePhase
-    @State private var refreshed: Date = .now
     @State private var showsSettings: Bool = false
     private let shown: MailboxSelection?
     private let select: (MailboxSelection) -> Void
@@ -48,15 +45,6 @@ struct MailboxListView: View {
             GeneralSettingsView()
         }
         .refreshable {
-            await mailboxManager.refreshMailboxes()
-        }
-        .onChange(of: scenePhase) {
-            guard scenePhase == .active, -refreshed.timeIntervalSinceNow > 30.0 else { return }
-            refreshed = .now
-            Task { await mailboxManager.refreshMailboxes() }  // For the numbers of unread emails
-        }
-        .task(id: accountManager.allAccounts) {
-            mailboxManager.update(accounts: accountManager.allAccounts)
             await mailboxManager.refreshMailboxes()
         }
     }

@@ -39,6 +39,12 @@ public final class UnifiedMailboxManager {
         }
     }
 
+    /// The number of unread emails in all inboxes; `nil` until every account's mailboxes are known.
+    public var unreadInInboxes: Int? {
+        guard mailboxManagers.allSatisfy({ !$0.mailboxes.isEmpty }) else { return nil }
+        return mailboxManagers.flatMap(\.mailboxes).filter { $0.role == .inbox }.compactMap(\.unreadEmails).reduce(0, +)
+    }
+
     /// Refresh every account's mailboxes, one account after another.
     ///
     /// Each manager keeps its own error; one account failing doesn't stop the rest.

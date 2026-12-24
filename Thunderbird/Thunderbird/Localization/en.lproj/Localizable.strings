@@ -118,6 +118,10 @@
 "compose_photo_name %lld" = "Photo %lld";
 "compose_photos" = "Choose Photos";
 "compose_remove %@" = "Remove %@";
+"badge_denied" = "Badges are turned off for this app in the Settings app.";
+"badge_footer" = "Counts unread messages in your inboxes. While the app is closed, iOS decides when the number is updated.";
+"badge_open_settings" = "Open Settings";
+"badge_toggle" = "Unread Count on App Icon";
 "compose_save" = "Save Draft";
 "compose_saving" = "Saving draft";
 "compose_send" = "Send";

@@ -77,10 +77,11 @@ struct ImportView: View {
             .navigationTitle("import_title")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("cancel_button", role: .cancel) { dismiss() }
-                }
-                if isComplete {
+                if !isComplete {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("cancel_button", role: .cancel) { dismiss() }
+                    }
+                } else {
                     ToolbarItem(placement: .confirmationAction) {
                         Button("done_button") {
                             dismiss()
