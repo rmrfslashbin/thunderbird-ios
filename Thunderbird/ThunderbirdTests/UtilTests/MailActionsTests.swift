@@ -113,6 +113,26 @@ import Testing
         #expect(actions.emails.allSatisfy { $0.isUnread })
     }
 
+    //Expect: Mark an opened email as read in the reader and in the list, and tell the server.
+    @Test func read() async throws {
+        let actions: MailActions = await actions()
+        let place: MailPlace = MailPlace(Mailbox("INBOX", role: .inbox), in: [Account("reader@example.com")])
+        #expect(!actions.read(Email(id: "1"), in: place).isUnread)
+        #expect(actions.emails.map(\.isUnread) == [false, true])
+        for _ in 0..<100 where actions.error == nil { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(actions.error != nil)  // The account has no server, so telling it fails
+        #expect(actions.emails.map(\.isUnread) == [true, true])
+    }
+
+    //Expect: Leave an email that is already read alone.
+    @Test func read_again() async {
+        let actions: MailActions = await actions()
+        await actions.set(.seen, true, for: ["1"]) {}.value
+        let place: MailPlace = MailPlace(Mailbox("INBOX", role: .inbox), in: [Account("reader@example.com")])
+        #expect(!actions.read(Email(flags: [.seen], id: "1"), in: place).isUnread)
+        #expect(actions.changes == 1)
+    }
+
     //Expect: Sort emails by the account that they belong to.
     @Test func grouped() {
         let one: Account = Account("one@example.com")
