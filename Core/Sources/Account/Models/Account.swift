@@ -96,15 +96,16 @@ public struct Account: Codable, Equatable, Hashable, Identifiable, Sendable {
     public var authorization: Authorization {
         set {
             guard let user: String = emailAddress?.value, !user.isEmpty else { return }
-            URLCredentialStorage.shared.deleteAuthorization(for: user)
             authChanged = .now
-            guard !newValue.password.isEmpty else { return }
-            URLCredentialStorage.shared.set(authorization: Authorization(user: user, password: newValue.password), persistence: .permanent)
-            authChanged = .now
+            guard !newValue.password.isEmpty else {
+                CredentialStore.shared.delete(user)
+                return
+            }
+            CredentialStore.shared.set(Authorization(user: user, password: newValue.password))
         }
         get {
             guard let user: String = emailAddress?.value, !user.isEmpty,
-                let authorization: Authorization = URLCredentialStorage.shared.authorization(for: user)
+                let authorization: Authorization = CredentialStore.shared.authorization(for: user)
             else {
                 return .none
             }
@@ -115,7 +116,7 @@ public struct Account: Codable, Equatable, Hashable, Identifiable, Sendable {
     /// Deletes the stored authorization credentials for the account's email address from the keychain.
     public func deleteAuthorization() {
         guard let user: String = emailAddress?.value, !user.isEmpty else { return }
-        URLCredentialStorage.shared.deleteAuthorization(for: user)
+        CredentialStore.shared.delete(user)
     }
 
     /// The email protocol used by the account, preferring JMAP if any server supports it, otherwise IMAP.
