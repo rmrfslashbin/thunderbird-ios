@@ -48,6 +48,8 @@
 "identity_add" = "Add Address";
 "identity_default" = "Default";
 "identity_offered" = "On your mail server";
+"identity_signature" = "Signature";
+"identity_signature_footer" = "Ends the messages you write from this address. In a reply, it goes above the quoted message.";
 "identity_title" = "Address";
 "identity_use_default" = "Default Address";
 "identity_use_default_footer" = "New messages come from the default address, unless you choose another.";
@@ -153,6 +155,7 @@
 "compose_sending" = "Sending";
 "compose_text" = "Message";
 "compose_title" = "New Message";
+"compose_use_contacts" = "Suggest from Contacts";
 "error_over_quota" = "The mailbox is full. Delete some messages, then try again.";
 "error_send_forbidden" = "This account isn't allowed to send from its email address. Check with your mail provider.";
 "error_send_recipients" = "The message wasn't sent to anyone, because the mail server turned down one of the addresses. Check them and try again.";

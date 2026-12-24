@@ -9,11 +9,12 @@ import SwiftUI
 struct AddressField: View {
     init(
         _ title: LocalizedStringKey, field: ComposeView.Field, addresses: Binding<[EmailAddress]>, typed: Binding<String?>,
-        focus: FocusState<ComposeView.Field?>.Binding
+        focus: FocusState<ComposeView.Field?>.Binding, book: AddressBook
     ) {
         self.title = title
         self.field = field
         self.focus = focus
+        self.book = book
         _addresses = addresses
         _typed = typed
     }
@@ -23,6 +24,16 @@ struct AddressField: View {
     private let title: LocalizedStringKey
     private let field: ComposeView.Field
     private let focus: FocusState<ComposeView.Field?>.Binding
+    private let book: AddressBook
+
+    private var isTyping: Bool { focus.wrappedValue == field && typed?.trimmingCharacters(in: .whitespaces).isEmpty == false }
+
+    private var suggestions: [EmailAddress] { isTyping ? book.suggestions(for: typed ?? "", excluding: addresses) : [] }
+
+    private func choose(_ address: EmailAddress) {
+        addresses.append(address)
+        typed = nil
+    }
 
     private func add() {
         addresses += EmailAddress.list(typed ?? "")
@@ -46,6 +57,38 @@ struct AddressField: View {
 
     // MARK: View
     var body: some View {
+        VStack(alignment: .leading, spacing: 0.0) {
+            entry
+            ForEach(suggestions, id: \.value) { address in
+                Button {
+                    choose(address)
+                } label: {
+                    VStack(alignment: .leading) {
+                        if let label: String = address.label, !label.isEmpty {
+                            Text(verbatim: label)
+                        }
+                        Text(verbatim: address.value)
+                            .font(address.label?.isEmpty == false ? .footnote : .body)
+                            .foregroundStyle(address.label?.isEmpty == false ? .secondary : .primary)
+                    }
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, minHeight: 44.0, alignment: .leading)
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+            }
+            if isTyping, book.canAskForContacts {
+                Button("compose_use_contacts", systemImage: "person.crop.circle") {
+                    Task { await book.askForContacts() }
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.tint)
+                .frame(minHeight: 44.0)
+            }
+        }
+    }
+
+    private var entry: some View {
         HStack(alignment: .top) {
             Text(title)
                 .foregroundStyle(.secondary)
@@ -79,7 +122,11 @@ struct AddressField: View {
                 #endif
                 .submitLabel(.next)
                 .onSubmit {
-                    add()
+                    if typed?.contains("@") == false, let best: EmailAddress = suggestions.first {
+                        choose(best)
+                    } else {
+                        add()
+                    }
                     focus.wrappedValue = field == .to || field == .cc ? field : .subject
                 }
                 .onChange(of: typed) { addFinished(typed ?? "") }

@@ -32,6 +32,7 @@ struct ComposeView: View {
     @Environment(\.dismiss) private var dismiss: DismissAction
     @Environment(\.scenePhase) private var scenePhase: ScenePhase
     @FocusState private var focus: Field?
+    @State private var book: AddressBook = AddressBook()
     @State private var format: ComposeFormat = ComposeFormat()
     @State private var message: OutgoingMessage
     @State private var typed: [Field: String] = [:]  // Addresses that aren't finished
@@ -94,7 +95,9 @@ struct ComposeView: View {
     private func send() {
         perform("compose_sending") { account, message in
             await UnfinishedMessage.shared.save(message, isSending: true)
-            return try await account.send(message)
+            let error: Error? = try await account.send(message)
+            await MailCache.shared.addRecipients(message.to + message.cc + message.bcc, in: account.id)
+            return error
         }
     }
 
@@ -173,9 +176,8 @@ struct ComposeView: View {
                 return senders.first { $0.accountID == message.accountID && $0.address.value.lowercased() == address.lowercased() }?.id ?? ""
             },
             set: { id in
-                guard let sender: Sender = senders.first(where: { $0.id == id }) else { return }
-                message.accountID = sender.accountID
-                message.sender = sender.address
+                guard let sender: Sender = senders.first(where: { $0.id == id }), let account: Account = accountManager.account(for: sender.accountID) else { return }
+                message.setSender(sender.address, in: account)
             })
     }
 
@@ -212,7 +214,7 @@ struct ComposeView: View {
         }
         row {
             HStack(alignment: .top) {
-                AddressField("to_header", field: .to, addresses: $message.to, typed: $typed[.to], focus: $focus)
+                AddressField("to_header", field: .to, addresses: $message.to, typed: $typed[.to], focus: $focus, book: book)
                 if !showsCopies {
                     Button("compose_copies") {
                         showsCopies = true
@@ -225,8 +227,8 @@ struct ComposeView: View {
             }
         }
         if showsCopies {
-            row { AddressField("cc_header", field: .cc, addresses: $message.cc, typed: $typed[.cc], focus: $focus) }
-            row { AddressField("bcc_header", field: .bcc, addresses: $message.bcc, typed: $typed[.bcc], focus: $focus) }
+            row { AddressField("cc_header", field: .cc, addresses: $message.cc, typed: $typed[.cc], focus: $focus, book: book) }
+            row { AddressField("bcc_header", field: .bcc, addresses: $message.bcc, typed: $typed[.bcc], focus: $focus, book: book) }
         }
         row {
             HStack(alignment: .firstTextBaseline) {
@@ -278,6 +280,7 @@ struct ComposeView: View {
                     addresses
                     files
                     ComposeEditor($message, format: format)
+                        .id(sender.wrappedValue)  // Reads the text again, which has another signature
                         .focused($focus, equals: .text)
                         .scrollDisabled(true)
                         .scrollContentBackground(.hidden)
@@ -367,6 +370,7 @@ struct ComposeView: View {
                 focus = .text
             }
         }
+        .task { await book.load(accountManager.allAccounts) }
         .task(id: current) {
             guard activity == nil, !current.isUnchanged(from: original) else { return }
             try? await Task.sleep(for: .seconds(1))

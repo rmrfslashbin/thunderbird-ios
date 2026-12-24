@@ -176,4 +176,59 @@ struct OutgoingMessageTests {
         #expect([TextRun](html: html, text: "Hi!") == nil)
         #expect([TextRun](html: html.replacing("<b>", with: "<b><img src=\"x\">"), text: "Hi") == nil)
     }
+
+    private var signing: Account {
+        var account: Account = Account(identities: ["me@example.com", "shop@example.com", "bare@example.com"])
+        account.setSignature(" Me\nMain St \n", for: "ME@example.com")
+        account.setSignature("The Shop", for: "shop@example.com")
+        return account
+    }
+
+    //Expect: End a new message with the sender's signature, and change it with the sender.
+    @Test func signature() throws {
+        var message: OutgoingMessage = OutgoingMessage(from: signing)
+        #expect(message.text == "\n\n-- \nMe\nMain St")
+        #expect(message.isUnchanged(from: message))
+        message.runs = [TextRun("Hi", style: .bold), TextRun(message.text)]
+        message.setSender("shop@example.com", in: signing)
+        #expect(message.runs == [TextRun("Hi", style: .bold), TextRun("\n\n-- \nThe Shop")])
+        message.setSender("bare@example.com", in: signing)
+        #expect(message.runs == [TextRun("Hi", style: .bold)])
+        message = try JSONDecoder().decode(OutgoingMessage.self, from: JSONEncoder().encode(message))
+        message.setSender("me@example.com", in: signing)
+        #expect(message.text == "Hi\n\n-- \nMe\nMain St")
+    }
+
+    //Expect: Leave the text alone.
+    //Case: When the signature was changed by hand.
+    @Test func signature_edited() {
+        var message: OutgoingMessage = OutgoingMessage(from: signing)
+        message.plainText = "Hi, Me"
+        message.setSender("shop@example.com", in: signing)
+        #expect(message.text == "Hi, Me")
+        #expect(message.sender?.value == "shop@example.com")
+    }
+
+    //Expect: Sign above the quoted email, without the dashes that would hide it.
+    @Test func signature_reply() {
+        let quote: String = "\n\nAnn wrote:\n> Hi\n>> old\n>\n> Ann\n"
+        var message: OutgoingMessage = OutgoingMessage(replyingTo: email(), all: false, introduction: "Ann wrote:", in: signing)
+        #expect(message.text == "\n\nMe\nMain St" + quote)
+        message.setSender("bare@example.com", in: signing)
+        #expect(message.text == quote)
+        message.plainText = "Yes" + quote
+        message.setSender("shop@example.com", in: signing)
+        #expect(message.text == "Yes\n\nThe Shop" + quote)
+    }
+
+    //Expect: Continue a draft with the signature that it has, once.
+    @Test func signature_draft() throws {
+        var message: OutgoingMessage = OutgoingMessage(from: signing)
+        message.runs = [TextRun("Hi", style: .bold), TextRun(message.text)]
+        let part: MIME.Part = try MIME.Part(text: message.text, html: message.runs.html)
+        #expect(part.data.count > 0)
+        let draft: OutgoingMessage = OutgoingMessage(draft: email(text: message.text), in: signing)
+        #expect(draft.text == message.text)
+        #expect([TextRun](html: message.runs.html, text: message.text)?.map(\.text).joined() == message.text)
+    }
 }

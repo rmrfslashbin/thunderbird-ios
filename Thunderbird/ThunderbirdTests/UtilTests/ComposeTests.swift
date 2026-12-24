@@ -30,4 +30,15 @@ struct ComposeTests {
         await store.save(message)
         #expect(await store.load() == nil)
     }
+
+    //Expect: Find people by the start of any part of their name or address.
+    @Test(arguments: [
+        ("l", ["bob@example.com", "zoe@lee.example"]), ("bob le", ["bob@example.com"]), ("zoe@", ["zoe@lee.example"]), ("jose", ["jg@example.com"]),
+        ("ob", []), (" ", []), ("ann", [])
+    ]) @MainActor func suggestions(_ text: String, _ expected: [String]) {
+        let book: AddressBook = AddressBook([
+            EmailAddress("bob@example.com", label: "Lee, Bob"), "BOB@example.com", "zoe@lee.example", EmailAddress("jg@example.com", label: "José García"), "ann@example.com"
+        ])
+        #expect(book.suggestions(for: text, excluding: ["Ann@example.com"]).map(\.value) == expected)
+    }
 }

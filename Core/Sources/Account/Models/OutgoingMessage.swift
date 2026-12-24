@@ -42,11 +42,22 @@ public struct OutgoingMessage: Codable, Equatable, Identifiable, Sendable {
         }
     }
 
+    /// Where the sender's signature is in the text.
+    private struct Signature: Codable, Equatable, Sendable {
+        /// The signature with the lines around it, as it is in the text; empty if the sender has none.
+        var block: String
+        /// What it goes above; empty for the end of the text.
+        let quote: String
+
+        // Mail programs hide what follows the dashes, so they can't be above a quoted email
+        func block(_ signature: String) -> String { signature.isEmpty ? "" : quote.isEmpty ? "\n\n-- \n\(signature)" : "\n\n\(signature)" }
+    }
+
     public let id: UUID
     /// The account to send from.
-    public var accountID: UUID
+    public private(set) var accountID: UUID
     /// Which of the account's addresses to send from; `nil` for its usual one.
-    public var sender: EmailAddress?
+    public private(set) var sender: EmailAddress?
     public var to: [EmailAddress] = []
     public var cc: [EmailAddress] = []
     public var bcc: [EmailAddress] = []
@@ -54,6 +65,7 @@ public struct OutgoingMessage: Codable, Equatable, Identifiable, Sendable {
     /// The text without its formatting. Set ``runs`` to change both.
     public private(set) var text: String = ""
     private var formatting: [TextRun]?
+    private var signature: Signature?  // `nil` to leave the text as it is
     public var files: [File] = []
     /// The saved draft that this message continues. It's replaced when the message is saved, and removed when it's sent.
     public private(set) var draft: EmailReference?
@@ -85,6 +97,36 @@ public struct OutgoingMessage: Codable, Equatable, Identifiable, Sendable {
         id = UUID()
         accountID = account.id
         sender = account.sender
+        sign(above: "", in: account)
+    }
+
+    /// Sends the message from another address, with that one's signature.
+    public mutating func setSender(_ address: EmailAddress, in account: Account) {
+        accountID = account.id
+        sender = address
+        guard var signature: Signature else { return }
+        let block: String = signature.block(account.signature(for: address.value))
+        var runs: [TextRun] = runs
+        if !signature.block.isEmpty {
+            // Whoever changed it wants to keep it
+            guard let index: Int = runs.firstIndex(where: { $0.text.contains(signature.block) }), let range = runs[index].text.range(of: signature.block) else { return }
+            runs[index].text.replaceSubrange(range, with: block)
+        } else if signature.quote.isEmpty {
+            runs.append(TextRun(block))
+        } else {
+            guard let index: Int = runs.firstIndex(where: { $0.text.contains(signature.quote) }), let range = runs[index].text.range(of: signature.quote) else { return }
+            runs[index].text.insert(contentsOf: block, at: range.lowerBound)
+        }
+        signature.block = block
+        self.signature = signature
+        self.runs = runs.filter { !$0.text.isEmpty }
+    }
+
+    private mutating func sign(above quote: String, in account: Account) {
+        var signature: Signature = Signature(block: "", quote: quote)
+        signature.block = signature.block(sender.map { account.signature(for: $0.value) } ?? "")
+        text = signature.block + quote
+        self.signature = signature
     }
 
     /// Continues a saved draft.
@@ -98,6 +140,7 @@ public struct OutgoingMessage: Codable, Equatable, Identifiable, Sendable {
         bcc = email.bcc.flatMap(\.addresses).compactMap(\.asTyped)
         subject = email.subject ?? ""
         text = email.body?.plainText ?? ""
+        signature = nil  // It has the one that it was saved with
         files = email.body?.attachments.map { File($0) } ?? []
         inReplyTo = email.inReplyTo
         references = email.references.isEmpty ? email.inReplyTo : email.references
@@ -137,7 +180,7 @@ public struct OutgoingMessage: Codable, Equatable, Identifiable, Sendable {
         subject = (email.subject ?? "").prefixed("Re:")
         let quoted: String = (email.body?.plainText ?? "").trimmingCharacters(in: .newlines)
             .components(separatedBy: "\n").map { $0.isEmpty || $0.hasPrefix(">") ? ">\($0)" : "> \($0)" }.joined(separator: "\n")
-        text = "\n\n\(introduction)\n\(quoted)\n"
+        sign(above: "\n\n\(introduction)\n\(quoted)\n", in: account)
         // Message ids only; Gmail's own numbers are listed with them
         let id: [String] = Array(email.messageID.filter { UInt64($0) == nil }.prefix(1))
         inReplyTo = id
@@ -154,7 +197,7 @@ public struct OutgoingMessage: Codable, Equatable, Identifiable, Sendable {
         self.init(from: account)
         sender = account.identity(in: email.to + email.cc + email.bcc) ?? sender
         subject = (email.subject ?? "").prefixed("Fwd:")
-        text = "\n\n\(introduction)\n\n\(email.body?.plainText ?? "")"
+        sign(above: "\n\n\(introduction)\n\n\(email.body?.plainText ?? "")", in: account)
         files = email.body?.attachments.map { File($0) } ?? []
     }
 
