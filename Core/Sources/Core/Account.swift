@@ -6,3 +6,4 @@
 /// includes chaining of the underlying data types needed for
 /// the majority of the app's backend services.
 @_exported import Account
+@_exported import NewMail

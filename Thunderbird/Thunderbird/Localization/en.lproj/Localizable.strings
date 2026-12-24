@@ -118,6 +118,14 @@
 "compose_photo_name %lld" = "Photo %lld";
 "compose_photos" = "Choose Photos";
 "compose_remove %@" = "Remove %@";
+"notifications_content_toggle" = "Show Sender and Subject";
+"notifications_denied" = "Notifications are turned off for this app in the Settings app.";
+"notifications_failed %@" = "Notifications could not be set up. %@";
+"notifications_footer" = "Tells you about new mail in your inbox, also while the app is closed. This needs an Underveil sign-in, and works for the mail accounts that Underveil watches.";
+"notifications_refused" = "This Underveil sign-in can't be used for notifications.";
+"notifications_sign_in" = "Sign In Again";
+"notifications_signed_out" = "You were signed out of Underveil. Sign in again to keep notifications working on this device.";
+"notifications_toggle" = "New Mail Notifications";
 "badge_denied" = "Badges are turned off for this app in the Settings app.";
 "badge_footer" = "Counts unread messages in your inboxes. While the app is closed, iOS decides when the number is updated.";
 "badge_open_settings" = "Open Settings";

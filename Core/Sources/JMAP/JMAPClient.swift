@@ -21,6 +21,9 @@ public class JMAPClient {
     public let server: Server
     public private(set) var session: Session?
 
+    /// The server's id of the account whose mail this client reads; `nil` before a session was started.
+    public var mailAccountID: String? { try? session?.mailAccountID }
+
     /// The emails of the thread that `email` belongs to.
     public func thread(for email: Email) async throws -> [Email] {
         let response: MethodGetResponse = try await perform([Thread.GetMethod(try await accountID, ids: [email.threadID])])
