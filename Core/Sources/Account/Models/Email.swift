@@ -25,6 +25,8 @@ public struct Email: CustomStringConvertible, Identifiable, Sendable {
     public let messageID: [String]
     public let threadID: [String]
     public let inReplyTo: [String]
+    /// The ids of the emails before this one in its conversation. Empty for IMAP, which doesn't list them.
+    public let references: [String]
     public var subject: String?
     public var body: EmailBody?
     public var flags: Set<Flag>
@@ -77,6 +79,7 @@ public struct Email: CustomStringConvertible, Identifiable, Sendable {
         messageID: [String] = [],
         threadID: [String] = [],
         inReplyTo: [String] = [],
+        references: [String] = [],
         subject: String? = nil,
         body: EmailBody? = nil,
         flags: Set<Flag> = [],
@@ -100,6 +103,7 @@ public struct Email: CustomStringConvertible, Identifiable, Sendable {
         self.messageID = messageID
         self.threadID = threadID
         self.inReplyTo = inReplyTo
+        self.references = references
         self.subject = subject
         self.body = body
         self.flags = flags
@@ -191,6 +195,7 @@ extension Email {
             messageID: email.messageID ?? [],
             threadID: [email.threadID],
             inReplyTo: email.inReplyTo ?? [],
+            references: email.references ?? [],
             subject: email.subject,
             body: source.flatMap { try? EmailBody(body: try MIME.Body($0)) },
             flags: email.flags,
@@ -199,49 +204,6 @@ extension Email {
             blobID: email.blobID,
             id: email.id
         )
-    }
-}
-
-/// Extends `Email` to assist with converting `EmailAddressProtocol` arrays for ease of display.
-extension Email {
-    /// Converts an array of `EmailAddressProtocol`s to an array of strings.
-    ///
-    /// - Parameter a: The array of `EmailAddressProtocol` to convert.
-    /// - Returns: an array of `String`.
-    public func addressesStringArray(_ a: [EmailAddressProtocol]) -> [String] {
-        a.flatMap { $0.addresses.map { $0.value } }
-    }
-
-    /// Converts an array of `EmailAddressProtocol`s to a comma separated string.
-    ///
-    /// - Parameter a: The array of `EmailAddressProtocol` to convert.
-    /// - Returns: a comma separated `String`.
-    public func commaSeparatedAddresses(_ a: [EmailAddressProtocol]) -> String {
-        a.flatMap { $0.addresses.map { $0.value } }.joined(separator: ", ")
-    }
-
-    public var toStringArray: [String] { addressesStringArray(to) }
-    public var replyToStringArray: [String] { addressesStringArray(replyTo) }
-    public var ccStringArray: [String] { addressesStringArray(cc) }
-    public var bccStringArray: [String] { addressesStringArray(bcc) }
-}
-
-/// Extends `Email` to support quickly configuring replies.
-extension Email {
-    /// Creates an email representing a reply to the current email.
-    ///
-    /// - Parameter all: If true, includes all recipients; otherwise includes necessary recipients only.
-    /// - Returns: A new `Email` instance configured as a reply.
-    public func asReply(all: Bool) -> Email {
-        var newEmail = self
-        newEmail.to = from
-
-        if !all {
-            newEmail.cc = []
-            newEmail.bcc = []
-        }
-
-        return newEmail
     }
 }
 

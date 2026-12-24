@@ -96,7 +96,7 @@ extension Mailbox {
         self.name = mailbox.0.path.name.description
         self.pathSeparator = mailbox.0.path.pathSeparator
         self.parentID = nil
-        self.role = mailbox.0.path.suggestedRole  // Map JMAP mailbox roles to IMAP mailboxes
+        self.role = mailbox.0.role ?? mailbox.0.path.suggestedRole  // Map JMAP mailbox roles to IMAP mailboxes
         self.rights = mailbox.0.path.suggestedRights  // Shim mailbox permissions until IMAP MYRIGHTS implemented
         self.isSubscribed = !mailbox.0.attributes.filter({ $0 == .subscribed }).isEmpty
         self.unreadEmails = mailbox.1?.unseenCount
@@ -159,5 +159,22 @@ extension IMAP.Mailbox.Path {
         } else {
             return nil
         }
+    }
+}
+
+private extension IMAP.Mailbox {
+    /// What the server says the mailbox is for, whatever its name: https://www.rfc-editor.org/rfc/rfc6154
+    var role: Mailbox.Role? {
+        for attribute in attributes {
+            switch "\(String(attribute))".lowercased() {
+            case "\\archive": return .archive
+            case "\\drafts": return .drafts
+            case "\\junk": return .junk
+            case "\\sent": return .sent
+            case "\\trash": return .trash
+            default: continue
+            }
+        }
+        return nil
     }
 }

@@ -10,12 +10,18 @@ struct EmailListView: View {
     /// - Parameters:
     ///   - shown: The mailbox to show; `nil` when there are no accounts.
     ///   - account: The account that the mailbox belongs to.
-    init(shown: MailboxSelection?, account: Account?) {
+    ///   - version: Changes when a message was sent or saved, which can add one here.
+    init(shown: MailboxSelection?, account: Account?, version: Int = 0) {
+        self.version = version
         self.shown = shown
         self.account = account
     }
 
+    @Environment(\.compose) private var compose: @MainActor (OutgoingMessage) -> Void
     @State private var loader: MailboxLoader = MailboxLoader()
+    @State private var openingDraft: Email.ID?
+    @State private var draftError: Error?
+    private let version: Int
     private let shown: MailboxSelection?
     private let account: Account?
 
@@ -23,6 +29,19 @@ struct EmailListView: View {
         guard let shown, let account else { return }
         await loader.load(shown) {
             try await account.emails(in: shown.mailbox)
+        }
+    }
+
+    private func open(draft email: Email) {
+        guard let account, openingDraft == nil else { return }
+        openingDraft = email.id
+        Task {
+            do {
+                compose(OutgoingMessage(draft: try await account.email(email), in: account))
+            } catch {
+                draftError = AccountError(error) ?? error
+            }
+            openingDraft = nil
         }
     }
 
@@ -50,12 +69,24 @@ struct EmailListView: View {
             }
         case .emails(let emails):
             List(emails) { email in
-                NavigationLink(destination: {
-                    ReadEmailView(email, account: account)
-                }) {
-                    EmailCellView(email: email)
+                if shown?.mailbox.role == .drafts {
+                    Button {
+                        open(draft: email)
+                    } label: {
+                        EmailCellView(email: email)
+                            .opacity(openingDraft == email.id ? 0.3 : 1.0)
+                            .overlay {
+                                if openingDraft == email.id { ProgressView() }
+                            }
+                    }
+                } else {
+                    NavigationLink(destination: {
+                        ReadEmailView(email, account: account)
+                    }) {
+                        EmailCellView(email: email)
+                    }
+                    .navigationLinkIndicatorVisibility(.hidden)
                 }
-                .navigationLinkIndicatorVisibility(.hidden)
             }
             .listStyle(.plain)
         }
@@ -82,7 +113,32 @@ struct EmailListView: View {
             .task(id: shown) {
                 await refresh()
             }
+            .onChange(of: version) {
+                Task { await refresh() }
+            }
+            .toolbar {
+                if let account {
+                    ToolbarItemGroup(placement: .bottom) {
+                        Spacer()
+                        Button("compose_title", systemImage: "square.and.pencil") {
+                            compose(OutgoingMessage(from: account))
+                        }
+                    }
+                }
+            }
             .error($loader.refreshError)
+            .error($draftError)
+    }
+}
+
+extension ToolbarItemPlacement {
+    /// Within reach of a thumb, where the platform has such a place.
+    static var bottom: Self {
+        #if os(iOS)
+        .bottomBar
+        #else
+        .automatic
+        #endif
     }
 }
 

@@ -65,7 +65,7 @@ extension URLSession {
                     throw URLError(.cannotDecodeContentData)
                 }
                 return MethodQueryResponse(name, ids: ids, position: position, total: object["total"] as? Int, id: id)
-            case "set":
+            case "set", "import":
 
                 // Map generic parts of [set response.](https://jmap.io/spec/rfc8620/#section-5.3)
                 func mapErrorValues(for key: String) -> [String: SetError] {
@@ -168,6 +168,28 @@ extension URLSession {
     }
 
     /// Keeps no cookies, credentials or copies of mail on disk.
+    /// Stores data on the server for use in a method: https://www.rfc-editor.org/rfc/rfc8620#section-6.1
+    ///
+    /// - Returns: The id of the stored data.
+    func jmapUpload(_ data: Data, type: String, to url: URL, authorization: Authorization) async throws -> String {
+        guard url.scheme == "https" else {
+            throw URLError(.appTransportSecurityRequiresSecureConnection)
+        }
+        var request: URLRequest = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setAuthorization(authorization)
+        request.setContentType(type)
+        let (data, response): (Data, URLResponse) = try await upload(for: request, from: data)
+        if (response as? HTTPURLResponse)?.statusCode == 413 {
+            throw JMAPError.set(.tooLarge)
+        }
+        try response.checkStatus(data)
+        guard let id: String = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["blobId"] as? String else {
+            throw URLError(.cannotDecodeContentData)
+        }
+        return id
+    }
+
     static let jmap: URLSession = {
         let configuration: URLSessionConfiguration = .ephemeral
         configuration.timeoutIntervalForRequest = 30.0

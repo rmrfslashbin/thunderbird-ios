@@ -60,6 +60,10 @@ private extension JMAPError {
         switch self {
         case .sessionNotFound: String(localized: "error_no_jmap")
         case .underlying(URLError.resourceUnavailable): String(localized: "error_no_message")
+        case .deliveryUnknown: String(localized: "error_send_unknown")
+        case .set(.forbiddenFrom), .set(.forbiddenToSend): String(localized: "error_send_forbidden")
+        case .set(.overQuota): String(localized: "error_over_quota")
+        case .set(.tooLarge), .set(.requestTooLarge): String(localized: "error_send_too_large")
         case .underlying(let error): error.message
         case .method, .request, .set: String(localized: "error_other \(description)")
         }
@@ -75,6 +79,7 @@ private extension SMTPError {
         case .invalidAddress(let address): String(localized: "error_send_address \(address)")
         case .messageRefused(let reason), .senderRefused(let reason): String(localized: "error_send_refused \(reason)")
         case .messageTooLarge(let limit): String(localized: "error_send_too_large \(Int64(limit).formatted(.byteCount(style: .file)))")
+        case .recipientsRefused(_, let reason) where reason.isEmpty: String(localized: "error_send_recipients")
         case .recipientsRefused(let recipients, let reason):
             String(localized: "error_send_recipients \(recipients.formatted(.list(type: .and))) \(reason)")
         case .remoteConnectionClosed: String(localized: "error_disconnected")

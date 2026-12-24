@@ -1,0 +1,202 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at http://mozilla.org/MPL/2.0/
+
+import EmailAddress
+import Foundation
+import IMAP
+import MIME
+import SMTP
+
+/// Where an email is on the server, to change it later.
+public struct EmailReference: Codable, Equatable, Hashable, Sendable {
+    public let accountID: UUID
+    let id: String
+    let uid: UInt32?
+    let mailboxName: String?
+    let uidValidity: UInt32?
+
+    public init(_ email: Email, in account: Account) {
+        accountID = account.id
+        id = email.id
+        uid = email.uid?.rawValue
+        mailboxName = email.mailboxName
+        uidValidity = email.uidValidity.map { UInt32($0) }
+    }
+}
+
+/// An email that is being written.
+public struct OutgoingMessage: Codable, Equatable, Identifiable, Sendable {
+    public struct File: Codable, Equatable, Identifiable, Sendable {
+        public let id: UUID
+        public let name: String
+        /// The media type, such as `image/jpeg`.
+        public let type: String
+        public let data: Data
+
+        public init(name: String, type: String, data: Data) {
+            id = UUID()
+            self.name = name
+            self.type = type
+            self.data = data
+        }
+    }
+
+    public let id: UUID
+    /// The account to send from.
+    public var accountID: UUID
+    public var to: [EmailAddress] = []
+    public var cc: [EmailAddress] = []
+    public var bcc: [EmailAddress] = []
+    public var subject: String = ""
+    public var text: String = ""
+    public var files: [File] = []
+    /// The saved draft that this message continues. It's replaced when the message is saved, and removed when it's sent.
+    public private(set) var draft: EmailReference?
+    /// The email that this message answers.
+    public private(set) var answered: EmailReference?
+    var inReplyTo: [String] = []
+    var references: [String] = []
+
+    /// A new message.
+    public init(from account: Account) {
+        id = UUID()
+        accountID = account.id
+    }
+
+    /// Continues a saved draft.
+    ///
+    /// - Parameter email: The draft, with its body.
+    public init(draft email: Email, in account: Account) {
+        self.init(from: account)
+        to = email.to.flatMap(\.addresses).compactMap(\.asTyped)
+        cc = email.cc.flatMap(\.addresses).compactMap(\.asTyped)
+        bcc = email.bcc.flatMap(\.addresses).compactMap(\.asTyped)
+        subject = email.subject ?? ""
+        text = email.body?.plainText ?? ""
+        files = email.body?.attachments.map { File($0) } ?? []
+        inReplyTo = email.inReplyTo
+        references = email.references.isEmpty ? email.inReplyTo : email.references
+        // Text is all that can be edited here, so a draft that another app formatted is kept next to the new one
+        draft = email.body?.html(.none) == nil ? EmailReference(email, in: account) : nil
+    }
+
+    /// Answers an email.
+    ///
+    /// - Parameters:
+    ///   - email: The email to answer, with its body.
+    ///   - all: Whether to include everyone who received it.
+    ///   - introduction: The line above the quoted text, such as "On Monday, Alice wrote:".
+    public init(replyingTo email: Email, all: Bool, introduction: String, in account: Account) {
+        self.init(from: account)
+        let own: Set<String> = Set(account.identities.map { $0.value.lowercased() })
+        let author: [EmailAddress] = (email.from.isEmpty ? email.sender : email.from).flatMap(\.addresses)
+        var seen: Set<String> = own
+        func others(_ addresses: [EmailAddress]) -> [EmailAddress] {
+            addresses.filter { seen.insert($0.value.lowercased()).inserted }
+        }
+        if !author.isEmpty, author.allSatisfy({ own.contains($0.value.lowercased()) }) {
+            to = others(email.to.flatMap(\.addresses))  // One's own email: continue the conversation with the same people
+            if to.isEmpty { to = author }
+        } else {
+            let replyTo: [EmailAddress] = email.replyTo.flatMap(\.addresses)
+            to = replyTo.isEmpty ? author : replyTo
+            to.forEach { seen.insert($0.value.lowercased()) }
+            if all { to += others(email.to.flatMap(\.addresses)) }
+        }
+        if all { cc = others(email.cc.flatMap(\.addresses)) }
+        subject = (email.subject ?? "").prefixed("Re:")
+        let quoted: String = (email.body?.plainText ?? "").trimmingCharacters(in: .newlines)
+            .components(separatedBy: "\n").map { $0.isEmpty || $0.hasPrefix(">") ? ">\($0)" : "> \($0)" }.joined(separator: "\n")
+        text = "\n\n\(introduction)\n\(quoted)\n"
+        // Message ids only; Gmail's own numbers are listed with them
+        let id: [String] = Array(email.messageID.filter { UInt64($0) == nil }.prefix(1))
+        inReplyTo = id
+        references = (email.references.isEmpty ? email.inReplyTo : email.references) + id
+        answered = EmailReference(email, in: account)
+    }
+
+    /// Passes an email on, with its files.
+    ///
+    /// - Parameters:
+    ///   - email: The email to forward, with its body.
+    ///   - introduction: The lines above its text, which say who wrote it and when.
+    public init(forwarding email: Email, introduction: String, in account: Account) {
+        self.init(from: account)
+        subject = (email.subject ?? "").prefixed("Fwd:")
+        text = "\n\n\(introduction)\n\n\(email.body?.plainText ?? "")"
+        files = email.body?.attachments.map { File($0) } ?? []
+    }
+
+    /// Whether nothing would be lost by discarding the message.
+    public func isUnchanged(from original: Self) -> Bool {
+        to == original.to && cc == original.cc && bcc == original.bcc && subject == original.subject && text == original.text && files == original.files
+    }
+
+    /// The email as it is sent.
+    func email(from sender: EmailAddress) throws -> SMTP.Email {
+        let text: MIME.Part = MIME.Part(text: text)
+        let part: MIME.Part = files.isEmpty ? text : try MIME.Part(parts: [text] + files.map(\.part))
+        return SMTP.Email(
+            sender: sender, recipients: to, copied: cc, blindCopied: bcc, subject: subject, inReplyTo: inReplyTo, references: references,
+            body: try MIME.Body(part: part))
+    }
+}
+
+extension OutgoingMessage.File {
+    init(_ attachment: EmailAttachment) {
+        let type: String = "\(attachment.contentType)".components(separatedBy: ";")[0]
+        self.init(name: attachment.filename ?? "", type: type, data: attachment.data)
+    }
+
+    var part: MIME.Part {
+        // Without parameters, which only text and multipart types need
+        let type: MIME.ContentType = MIME.ContentType(rawValue: type).flatMap { $0.isMultipart ? nil : $0 } ?? .application("octet-stream")
+        return MIME.Part(
+            data: data.base64EncodedData(options: [.lineLength76Characters, .endLineWithCarriageReturn, .endLineWithLineFeed]),
+            contentDisposition: .attachment(MIME.ContentDisposition.File(filename: name)), contentTransferEncoding: .base64, contentType: type)
+    }
+}
+
+private extension EmailAddress {
+    /// The address, or what was typed of it: some servers list that as a name without an address, or with an empty one.
+    var asTyped: Self? {
+        guard value.isEmpty || value == "@" else { return self }
+        return label.map { Self($0) }
+    }
+}
+
+extension EmailBody {
+    /// The text without formatting, to write in: the sender's own plain version, or one made from the HTML.
+    public var plainText: String {
+        if let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return text.replacingOccurrences(of: "\r\n", with: "\n")
+        }
+        return html(.none)?.htmlPlainText ?? ""
+    }
+}
+
+extension String {
+    /// The text that a reader of this HTML sees, one line per paragraph or row.
+    var htmlPlainText: String {
+        var text: String = self
+        for (pattern, replacement) in [
+            ("(?s)<!--.*?-->", ""), ("(?is)<(head|style|script|title)\\b.*?</\\1\\s*>", ""), ("\\s+", " "), ("(?i)<br\\b[^>]*>", "\n"),
+            ("(?i)<li\\b[^>]*>", "\n• "), ("(?i)</?(p|h[1-6]|blockquote|ul|ol|table)\\b[^>]*>", "\n\n"), ("(?i)</?(div|tr|section|article|hr)\\b[^>]*>", "\n"),
+            ("(?i)</t[dh]\\s*>", " "), ("<[^>]*>", "")
+        ] {
+            text = text.replacingOccurrences(of: pattern, with: replacement, options: .regularExpression)
+        }
+        return text.htmlEntitiesDecoded()
+            .replacingOccurrences(of: "[\\u00AD\\u034F\\u200B-\\u200D\\u2060\\uFEFF]+(?=\\s|$)", with: "", options: .regularExpression)  // Padding that newsletters hide
+            .replacingOccurrences(of: "[ \\t\\u00A0]+", with: " ", options: .regularExpression)
+            .replacingOccurrences(of: " ?\\n ?", with: "\n", options: .regularExpression)
+            .replacingOccurrences(of: "\\n{3,}", with: "\n\n", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    // "Re: Re: Re:" helps nobody
+    func prefixed(_ prefix: String) -> String {
+        lowercased().hasPrefix(prefix.lowercased()) ? self : "\(prefix) \(self)".trimmingCharacters(in: .whitespaces)
+    }
+}

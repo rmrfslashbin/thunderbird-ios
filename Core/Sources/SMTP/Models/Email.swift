@@ -19,10 +19,10 @@ public struct Email: Identifiable, Sendable {
     public let subject: String
     /// When the email was written. It's sent as the `Date` header and is part of the ``messageID``.
     public let date: Date
-    /// The MIME body, written after the headers.
     /// The ids of the email that this one answers, and of the emails before it.
     public let inReplyTo: [String]
     public let references: [String]
+    /// The MIME body, written after the headers.
     public let body: Body
 
     /// The content type of the body.
@@ -83,13 +83,15 @@ public struct Email: Identifiable, Sendable {
 extension Email {
     /// The email's source: https://www.rfc-editor.org/rfc/rfc5322
     ///
-    /// - Parameter includesBlindCopied: Whether to list the Bcc recipients. Only for the sender's own copy; the others must not
-    ///   learn of them.
+    /// - Parameters:
+    ///   - includesBlindCopied: Whether to list the Bcc recipients. Only for the sender's own copy; the others must not learn
+    ///     of them.
+    ///   - isDraft: Whether to keep addresses that aren't complete yet, instead of refusing them.
     /// - Throws: ``SMTPError/invalidAddress(_:)``
-    public func message(includesBlindCopied: Bool = false) throws -> Data {
+    public func message(includesBlindCopied: Bool = false, isDraft: Bool = false) throws -> Data {
         var headers: [String] = ["From: \(try sender.headerValue)"]
         for (name, addresses) in [("To", recipients), ("Cc", copied), ("Bcc", includesBlindCopied ? blindCopied : [])] where !addresses.isEmpty {
-            headers.append("\(name): \(try addresses.map { try $0.headerValue }.joined(separator: ",\(crlf) "))")
+            headers.append("\(name): \(try addresses.map { isDraft ? $0.draftHeaderValue : try $0.headerValue }.joined(separator: ",\(crlf) "))")
         }
         headers.append("Date: \(date.rfc822Format())")
         headers.append("Message-ID: \(messageID)")
@@ -106,7 +108,7 @@ extension Email {
     }
 
     /// Every recipient once, as the server needs them.
-    var envelopeRecipients: [String] {
+    public var envelopeRecipients: [String] {
         get throws {
             var seen: Set<String> = []
             return try allRecipients.map { try $0.envelopeAddress }.filter { seen.insert($0.lowercased()).inserted }
@@ -116,7 +118,7 @@ extension Email {
 
 extension EmailAddress {
     /// The address alone, in ASCII.
-    var envelopeAddress: String {
+    public var envelopeAddress: String {
         get throws {
             let parts: [Substring] = value.split(separator: "@", omittingEmptySubsequences: false)
             guard parts.count == 2, let local: Substring = parts.first, !local.isEmpty,
@@ -129,6 +131,13 @@ extension EmailAddress {
             }
             return "\(local)@\(host)"
         }
+    }
+
+    /// The address with its name, or whatever has been typed so far.
+    var draftHeaderValue: String {
+        if let value: String = try? headerValue { return value }
+        let value: String = value.withoutControlCharacters.replacing(/[<>",;:()\\]/, with: " ")
+        return value.isPlainHeaderText ? value : value.encodedWords(after: 6)
     }
 
     /// The address with its name.

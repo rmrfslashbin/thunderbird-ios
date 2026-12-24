@@ -1,0 +1,148 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at http://mozilla.org/MPL/2.0/
+
+import EmailAddress
+import Foundation
+import IMAP
+import JMAP
+import SMTP
+
+/// Extends ``Account`` to send and save messages.
+extension Account {
+    /// Sends a message, keeps a copy in the Sent mailbox, and removes the draft it was made from.
+    ///
+    /// - Returns: What went wrong with the copy, if it couldn't be kept. The message was sent all the same.
+    /// - Throws: Why the message wasn't sent. Only `SMTPError.deliveryUnknown` leaves open whether it was.
+    public func send(_ message: OutgoingMessage) async throws -> Error? {
+        guard let sender: EmailAddress = emailAddress else {
+            throw AccountError.emailAddressNotFound
+        }
+        let email: SMTP.Email = try message.email(from: sender)
+        let source: Data = try email.message(includesBlindCopied: true)
+        let recipients: [String] = try email.envelopeRecipients
+        guard !recipients.isEmpty else {
+            throw SMTPError.emailRecipientNotFound
+        }
+        var problem: Error?
+        switch emailProtocol {
+        case .imap:
+            guard let server: Server = server(.smtp) else {
+                throw SMTPError.serverProtocolMismatch
+            }
+            let authorization: Authorization = try await AuthorizationProvider.shared.authorization(for: self)
+            try await SMTPClient(try SMTP.Server(server, authorization: authorization)).send(email)
+            if !server.keepsCopies {
+                do {
+                    try await append(source, to: .sent, flags: [.seen])
+                } catch {
+                    problem = error
+                }
+            }
+        case .jmap:
+            do {
+                let isCopied: Bool = try await withJMAP { client in
+                    try await client.send(source, from: try sender.envelopeAddress, to: recipients)
+                }
+                if !isCopied { problem = JMAPError.set(.notFound) }
+            } catch JMAPError.deliveryUnknown {
+                throw SMTPError.deliveryUnknown
+            } catch JMAPError.set(.invalidRecipients) {
+                throw SMTPError.recipientsRefused(recipients, "")
+            }
+        }
+        // Neither is worth an error: the message is on its way
+        if let draft: EmailReference = message.draft, draft.accountID == id {
+            try? await delete(draft)
+        }
+        if let answered: EmailReference = message.answered, answered.accountID == id {
+            try? await set(.answered, true, for: [answered])
+        }
+        return problem
+    }
+
+    /// Saves a message in the Drafts mailbox, in place of the draft it was made from.
+    public func save(_ message: OutgoingMessage) async throws {
+        guard let sender: EmailAddress = emailAddress else {
+            throw AccountError.emailAddressNotFound
+        }
+        let source: Data = try message.email(from: sender).message(includesBlindCopied: true, isDraft: true)
+        switch emailProtocol {
+        case .imap: try await append(source, to: .drafts, flags: [.draft, .seen])
+        case .jmap: try await withJMAP { try await $0.saveDraft(source) }
+        }
+        if let draft: EmailReference = message.draft, draft.accountID == id {
+            try? await delete(draft)  // Only now that the new one is safe. Having both is better than having neither.
+        }
+    }
+
+    /// Deletes an email for good.
+    public func delete(_ email: EmailReference) async throws {
+        switch emailProtocol {
+        case .imap:
+            try await withSelected([email]) { client, uids in
+                try await client.delete(uids)
+            }
+        case .jmap:
+            try await withJMAP { try await $0.destroy(emails: [email.id]) }
+        }
+    }
+
+    /// Adds a flag to emails, or removes it.
+    public func set(_ flag: Flag, _ isSet: Bool, for emails: [EmailReference]) async throws {
+        switch emailProtocol {
+        case .imap:
+            try await withSelected(emails) { client, uids in
+                try await client.store(flag, isSet, for: uids)
+            }
+        case .jmap:
+            guard let keyword: JMAP.Email.Keyword = JMAP.Email.Keyword(flag) else { return }
+            try await withJMAP { try await $0.set(keyword, isSet, for: emails.map(\.id)) }
+        }
+    }
+
+    // Selects each mailbox that the emails are in, and makes sure that their numbers still mean the same emails
+    private func withSelected(_ emails: [EmailReference], _ operation: (IMAPClient, UIDSet) async throws -> Void) async throws {
+        try await withIMAP(isRepeatable: true) { client in
+            for (mailboxName, emails) in Dictionary(grouping: emails, by: \.mailboxName) {
+                guard let mailboxName, let uids: UIDSet = UIDSet(emails.compactMap { $0.uid.map { UID(rawValue: $0) } }) else { continue }
+                let status: IMAP.Mailbox.Status = try await client.select(mailbox: IMAP.Mailbox.Name(mailboxName))
+                let validity: UInt32? = status.uidValidity.map { UInt32($0) }
+                guard emails.allSatisfy({ $0.uidValidity == validity }) else {
+                    throw IMAPError.unexpectedResponse("UIDVALIDITY of \(mailboxName) changed")
+                }
+                try await operation(client, uids)
+            }
+        }
+    }
+
+    private func append(_ message: Data, to role: Mailbox.Role, flags: [Flag]) async throws {
+        let mailboxes: [Mailbox] = try await mailboxes()
+        // More than one can look right by its name, such as "Sent" and "Archive/Sent". The one closest to the top is meant.
+        let named: [Mailbox] = mailboxes.filter { $0.role == role }.sorted { $0.name.count < $1.name.count }
+        var name: String = role == .sent ? "Sent" : "Drafts"
+        if let mailbox: Mailbox = named.first {
+            name = mailbox.name
+        } else {
+            try await createMailbox(name)
+        }
+        try await withIMAP { try await $0.append(message, to: IMAP.Mailbox.Name(name), flags: flags) }
+    }
+}
+
+private extension Server {
+    /// Whether the provider puts what is sent in the Sent mailbox by itself. A second copy would show up twice.
+    var keepsCopies: Bool { ["gmail.com", "googlemail.com"].contains { hostname.lowercased().hasSuffix($0) } }
+}
+
+private extension JMAP.Email.Keyword {
+    init?(_ flag: Flag) {
+        switch flag {
+        case .answered: self = .answered
+        case .draft: self = .draft
+        case .flagged: self = .flagged
+        case .seen: self = .seen
+        default: return nil
+        }
+    }
+}

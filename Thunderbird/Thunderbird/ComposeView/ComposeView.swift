@@ -2,36 +2,354 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
-import SwiftUI
 import Core
+import PhotosUI
+import SwiftUI
+import UniformTypeIdentifiers
 
-/// A container view for composing or editing an email message.
+extension EnvironmentValues {
+    /// Opens a message to write.
+    @Entry var compose: @MainActor (OutgoingMessage) -> Void = { _ in }
+}
+
+/// Writes and sends one message.
+///
+/// The text is never dropped without asking: a failure leaves it here, and what's unsaved survives if the app is closed.
 struct ComposeView: View {
-    /// The optional email to edit. When nil, a new draft is composed.
-    @State var email: Email?
+    /// - Parameters:
+    ///   - message: The message to start with.
+    ///   - wasSending: Whether the app was closed while it was being sent, so it may have arrived.
+    ///   - didFinish: Called after the message was sent or saved.
+    init(_ message: OutgoingMessage, wasSending: Bool = false, didFinish: @escaping () -> Void = {}) {
+        original = message
+        self.didFinish = didFinish
+        _message = State(initialValue: message)
+        _error = State(initialValue: wasSending ? SMTPError.deliveryUnknown : nil)
+        _showsCopies = State(initialValue: !message.cc.isEmpty || !message.bcc.isEmpty)
+    }
 
-    var body: some View {
-        EmailBodyView(email: email, editable: true)
-            .toolbar {
-                ToolbarItem(placement: .trailing) {
-                    Button(action: {
+    @Environment(AccountManager.self) private var accountManager: AccountManager
+    @Environment(\.dismiss) private var dismiss: DismissAction
+    @Environment(\.scenePhase) private var scenePhase: ScenePhase
+    @FocusState private var focus: Field?
+    @State private var message: OutgoingMessage
+    @State private var typed: [Field: String] = [:]  // Addresses that aren't finished
+    @State private var selection: TextSelection?
+    @State private var activity: LocalizedStringKey?
+    @State private var error: Error?
+    @State private var copyError: Error?
+    @State private var showsCopies: Bool
+    @State private var asksToSave: Bool = false
+    @State private var picksFiles: Bool = false
+    @State private var picksPhotos: Bool = false
+    @State private var photos: [PhotosPickerItem] = []
+    @ScaledMetric private var editorHeight: CGFloat = 240.0
+    private let original: OutgoingMessage
+    private let didFinish: () -> Void
 
-                    }) {
-                        Image(systemName: "archivebox")
-                            .foregroundStyle(.foreground)
-                    }
+    enum Field: Hashable {
+        case to, cc, bcc, subject, text
+    }
+
+    private var account: Account? { accountManager.account(for: message.accountID) }
+
+    // The message with the addresses that were typed but not finished with a comma or return
+    private var current: OutgoingMessage {
+        var message: OutgoingMessage = message
+        message.to += EmailAddress.list(typed[.to] ?? "")
+        message.cc += EmailAddress.list(typed[.cc] ?? "")
+        message.bcc += EmailAddress.list(typed[.bcc] ?? "")
+        return message
+    }
+
+    private var hasRecipients: Bool { !(current.to + current.cc + current.bcc).isEmpty }
+
+    private func finish() async {
+        await UnfinishedMessage.shared.remove(message.id)
+        didFinish()
+        dismiss()
+    }
+
+    private func perform(_ activity: LocalizedStringKey, _ operation: @escaping (Account, OutgoingMessage) async throws -> Error?) {
+        guard let account, self.activity == nil else { return }
+        message = current
+        typed = [:]
+        focus = nil
+        self.activity = activity
+        Task {
+            await withBackgroundTime {
+                do {
+                    copyError = try await operation(account, message)
+                    self.activity = nil
+                    if copyError == nil { await finish() }
+                } catch {
+                    self.activity = nil
+                    self.error = AccountError(error) ?? error
+                    await UnfinishedMessage.shared.save(message)
                 }
             }
+        }
+    }
+
+    private func send() {
+        perform("compose_sending") { account, message in
+            await UnfinishedMessage.shared.save(message, isSending: true)
+            return try await account.send(message)
+        }
+    }
+
+    private func save() {
+        perform("compose_saving") { account, message in
+            try await account.save(message)
+            return nil
+        }
+    }
+
+    private func cancel() {
+        if current.isUnchanged(from: original) {
+            Task { await finish() }
+        } else {
+            focus = nil
+            asksToSave = true
+        }
+    }
+
+    private func attach(_ result: Result<[URL], Error>) {
+        do {
+            for url in try result.get() {
+                let isScoped: Bool = url.startAccessingSecurityScopedResource()
+                defer { if isScoped { url.stopAccessingSecurityScopedResource() } }
+                let type: UTType = UTType(filenameExtension: url.pathExtension) ?? .data
+                message.files.append(
+                    OutgoingMessage.File(name: url.lastPathComponent, type: type.preferredMIMEType ?? "application/octet-stream", data: try Data(contentsOf: url)))
+            }
+        } catch {
+            self.error = error
+        }
+    }
+
+    private func attachPhotos() async {
+        let items: [PhotosPickerItem] = photos
+        guard !items.isEmpty else { return }
+        photos = []
+        for item in items {
+            do {
+                guard let data: Data = try await item.loadTransferable(type: Data.self) else { continue }
+                let type: UTType = item.supportedContentTypes.first ?? .jpeg
+                let name: String = "\(String(localized: "compose_photo_name \(message.files.count + 1)")).\(type.preferredFilenameExtension ?? "jpg")"
+                message.files.append(OutgoingMessage.File(name: name, type: type.preferredMIMEType ?? "image/jpeg", data: data))
+            } catch {
+                self.error = error
+            }
+        }
+    }
+
+    private func row(@ViewBuilder _ content: () -> some View) -> some View {
+        VStack(spacing: 0.0) {
+            content()
+                .padding(.horizontal)
+                .frame(minHeight: 44.0)
+            Divider()
+                .padding(.leading)
+        }
+    }
+
+    @ViewBuilder private var addresses: some View {
+        row {
+            HStack(alignment: .top) {
+                AddressField("to_header", field: .to, addresses: $message.to, typed: $typed[.to], focus: $focus)
+                if !showsCopies {
+                    Button("compose_copies") {
+                        showsCopies = true
+                        focus = .cc
+                    }
+                    .foregroundStyle(.tint)
+                    .buttonStyle(.plain)
+                    .frame(minHeight: 44.0)
+                }
+            }
+        }
+        if showsCopies {
+            row { AddressField("cc_header", field: .cc, addresses: $message.cc, typed: $typed[.cc], focus: $focus) }
+            row { AddressField("bcc_header", field: .bcc, addresses: $message.bcc, typed: $typed[.bcc], focus: $focus) }
+        }
+        if accountManager.allAccounts.count > 1 {
+            row {
+                HStack {
+                    Text("from_header")
+                        .foregroundStyle(.secondary)
+                    Picker("from_header", selection: $message.accountID) {
+                        ForEach(accountManager.allAccounts) { account in
+                            Text(verbatim: account.emailAddress?.value ?? account.name)
+                                .tag(account.id)
+                        }
+                    }
+                    .labelsHidden()
+                    Spacer()
+                }
+            }
+        }
+        row {
+            HStack(alignment: .firstTextBaseline) {
+                Text("subject_header")
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+                TextField("subject_header", text: $message.subject, prompt: Text(verbatim: ""))
+                    .focused($focus, equals: .subject)
+                    .submitLabel(.next)
+                    .onSubmit { focus = .text }
+            }
+        }
+    }
+
+    private var files: some View {
+        ForEach(message.files) { file in
+            row {
+                HStack {
+                    Image(systemName: "paperclip")
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading) {
+                        Text(verbatim: file.name.isEmpty ? String(localized: "attachment_unnamed") : file.name)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        Text(Int64(file.data.count), format: .byteCount(style: .file))
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("compose_remove \(file.name)", systemImage: "xmark.circle.fill") {
+                        message.files.removeAll { $0.id == file.id }
+                    }
+                    .labelStyle(.iconOnly)
+                    .foregroundStyle(.secondary)
+                    .buttonStyle(.plain)
+                    .frame(minWidth: 44.0, minHeight: 44.0)
+                }
+            }
+        }
+    }
+
+    // MARK: View
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 0.0) {
+                    addresses
+                    files
+                    TextEditor(text: $message.text, selection: $selection)
+                        .focused($focus, equals: .text)
+                        .scrollDisabled(true)
+                        .scrollContentBackground(.hidden)
+                        .frame(minHeight: editorHeight, alignment: .top)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 11.0)  // Lines up with the rows: the editor insets its text by 5
+                        .padding(.vertical, 8.0)
+                        .accessibilityLabel("compose_text")
+                }
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .disabled(activity != nil)
+            .overlay {
+                if let activity {
+                    ProgressView(activity)
+                        .padding(24.0)
+                        .background(.regularMaterial, in: .rect(cornerRadius: 16.0))
+                }
+            }
+            .navigationTitle(message.subject.isEmpty ? String(localized: "compose_title") : message.subject)
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("cancel_button", action: cancel)
+                        .disabled(activity != nil)
+                        .confirmationDialog("compose_cancel_title", isPresented: $asksToSave, titleVisibility: .visible) {
+                            Button("compose_save", action: save)
+                            Button("compose_discard", role: .destructive) {
+                                Task { await finish() }
+                            }
+                        }
+                }
+                ToolbarItem(placement: .primaryAction) {
+                    Menu("compose_attach", systemImage: "paperclip") {
+                        Button("compose_photos", systemImage: "photo.on.rectangle") { picksPhotos = true }
+                        Button("compose_files", systemImage: "folder") { picksFiles = true }
+                    }
+                    .disabled(activity != nil)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("compose_send", systemImage: "paperplane.fill", action: send)
+                        .disabled(!hasRecipients || activity != nil)
+                        .keyboardShortcut("d", modifiers: [.command, .shift])
+                }
+            }
+        }
+        .interactiveDismissDisabled(activity != nil || !current.isUnchanged(from: original))
+        .photosPicker(isPresented: $picksPhotos, selection: $photos, matching: .images)
+        .fileImporter(isPresented: $picksFiles, allowedContentTypes: [.item], allowsMultipleSelection: true, onCompletion: attach)
+        .alert(
+            "compose_failed",
+            isPresented: Binding {
+                error != nil
+            } set: {
+                if !$0 { error = nil }
+            }
+        ) {
+        } message: {
+            Text(verbatim: error?.message ?? "")
+        }
+        .alert(
+            "compose_no_copy",
+            isPresented: Binding {
+                copyError != nil
+            } set: {
+                if !$0 { copyError = nil }
+            }
+        ) {
+            Button("done_button") {
+                Task { await finish() }
+            }
+        } message: {
+            Text(verbatim: copyError?.message ?? "")
+        }
+        .onChange(of: photos) {
+            Task { await attachPhotos() }
+        }
+        .task {
+            if message.to.isEmpty {
+                focus = .to
+            } else {
+                selection = TextSelection(insertionPoint: message.text.startIndex)  // Above the quoted text
+                focus = .text
+            }
+        }
+        .task(id: current) {
+            guard activity == nil, !current.isUnchanged(from: original) else { return }
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled, activity == nil else { return }
+            await UnfinishedMessage.shared.save(current)
+        }
+        .onChange(of: scenePhase) {
+            guard scenePhase != .active, activity == nil, !current.isUnchanged(from: original) else { return }
+            let message: OutgoingMessage = current
+            Task { await UnfinishedMessage.shared.save(message) }
+        }
     }
 }
 
-/// Extends `ToolbarItemPlacement` to modify the default positioning for toolar items.
-private extension ToolbarItemPlacement {
-    static var trailing: Self {
-        #if os(iOS)
-        .topBarTrailing
-        #else
-        .automatic
-        #endif
+/// Lets an operation finish when the app is left while it runs.
+@MainActor private func withBackgroundTime(_ operation: () async -> Void) async {
+    #if os(iOS)
+    var id: UIBackgroundTaskIdentifier = .invalid
+    id = UIApplication.shared.beginBackgroundTask {
+        UIApplication.shared.endBackgroundTask(id)
+        id = .invalid
     }
+    await operation()
+    if id != .invalid { UIApplication.shared.endBackgroundTask(id) }
+    #else
+    await operation()
+    #endif
 }

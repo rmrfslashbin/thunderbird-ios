@@ -17,11 +17,30 @@ struct UIDStoreCommand: IMAPCommand {
 
     // MARK: IMAPCommand
     typealias Result = Void
-    typealias Handler = VoidResultHandler
+    typealias Handler = TaggedResultHandler
 
     var name: String { "store" }
 
     func tagged(_ tag: String) -> NIOIMAPCore.TaggedCommand {
         TaggedCommand(tag: Command.Tag(stringLiteral: tag), command: .uidStore(.set(identifiers), [], data))
+    }
+}
+
+/// Removes messages that are marked as deleted, and no others: https://www.rfc-editor.org/rfc/rfc9051#section-6.4.9
+struct UIDExpungeCommand: IMAPCommand {
+    let identifiers: UIDSetNonEmpty
+
+    init(_ identifiers: UIDSetNonEmpty) {
+        self.identifiers = identifiers
+    }
+
+    // MARK: IMAPCommand
+    typealias Result = Void
+    typealias Handler = TaggedResultHandler
+
+    var name: String { "expunge" }
+
+    func tagged(_ tag: String) -> NIOIMAPCore.TaggedCommand {
+        TaggedCommand(tag: Command.Tag(stringLiteral: tag), command: .uidExpunge(.set(identifiers)))
     }
 }

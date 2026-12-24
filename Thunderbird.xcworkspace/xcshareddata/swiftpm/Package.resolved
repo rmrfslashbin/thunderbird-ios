@@ -181,15 +181,6 @@
       }
     },
     {
-      "identity" : "swift-rich-html-editor",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/thunderbird/swift-rich-html-editor",
-      "state" : {
-        "branch" : "main",
-        "revision" : "db7b260dd8292a2a0595fd042f185122965b6ad9"
-      }
-    },
-    {
       "identity" : "swift-service-lifecycle",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/swift-server/swift-service-lifecycle.git",

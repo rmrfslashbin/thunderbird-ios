@@ -6,6 +6,8 @@ import Foundation
 
 /// ``JMAPClient`` throws `JMAPError`.
 public enum JMAPError: Error, CustomStringConvertible, Equatable {
+    /// The connection ended after an email was submitted, before the server confirmed it.
+    case deliveryUnknown
     case method(_ error: MethodError)
     case request(_ error: RequestError)
     case set(_ error: SetError)
@@ -34,6 +36,7 @@ public enum JMAPError: Error, CustomStringConvertible, Equatable {
     /// Required for `CustomStringConvertible` conformance.
     public var description: String {
         switch self {
+        case .deliveryUnknown: "Delivery unknown"
         case .method(let error): "Method error: \(error)"
         case .request(let error): "Request error: \(error)"
         case .set(let error): "Set error: \(error)"

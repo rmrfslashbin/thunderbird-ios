@@ -18,6 +18,7 @@ struct ReadEmailView: View {
         self.account = account
     }
 
+    @Environment(\.compose) private var compose: @MainActor (OutgoingMessage) -> Void
     @Environment(\.openURL) private var openURL: OpenURLAction
     @State private var email: Email
     @State private var phase: Phase = .loading
@@ -39,6 +40,25 @@ struct ReadEmailView: View {
             // The reader was closed
         } catch {
             phase = .failed(AccountError(error) ?? error)
+        }
+    }
+
+    private var isLoaded: Bool {
+        guard case .loaded = phase else { return false }
+        return true
+    }
+
+    @ViewBuilder private func answers(_ account: Account) -> some View {
+        Button("reply_button", systemImage: "arrowshape.turn.up.left") {
+            compose(OutgoingMessage(replyingTo: email, all: false, introduction: email.replyIntroduction, in: account))
+        }
+        if email.to.flatMap(\.addresses).count + email.cc.flatMap(\.addresses).count > 1 {
+            Button("reply_all_button", systemImage: "arrowshape.turn.up.left.2") {
+                compose(OutgoingMessage(replyingTo: email, all: true, introduction: email.replyIntroduction, in: account))
+            }
+        }
+        Button("forward_button", systemImage: "arrowshape.turn.up.right") {
+            compose(OutgoingMessage(forwarding: email, introduction: email.forwardIntroduction, in: account))
         }
     }
 
@@ -82,6 +102,17 @@ struct ReadEmailView: View {
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
+        .toolbar {
+            if let account {
+                ToolbarItemGroup(placement: .bottom) {
+                    Spacer()
+                    Menu("reply_button", systemImage: "arrowshape.turn.up.left") {
+                        answers(account)
+                    }
+                    .disabled(!isLoaded)  // The quoted text isn't here yet
+                }
+            }
+        }
         .task {
             await load()
         }
@@ -112,6 +143,19 @@ struct ReadEmailView: View {
     }
 }
 
+private extension Email {
+    var formattedDate: String { (sent ?? received ?? .now).timestamp }
+
+    /// The line above the quoted text of a reply.
+    var replyIntroduction: String { String(localized: "reply_introduction \(formattedDate) \(senderName)") }
+
+    /// The lines above a forwarded email.
+    var forwardIntroduction: String {
+        func list(_ addresses: [EmailAddressProtocol]) -> String { addresses.flatMap(\.addresses).map(\.description).joined(separator: ", ") }
+        return String(localized: "forward_introduction \(list(from)) \(formattedDate) \(subject ?? "") \(list(to))")
+    }
+}
+
 /// The subject, sender, date and recipients above an email's text.
 struct EmailHeaderView: View {
     let email: Email
@@ -135,7 +179,9 @@ struct EmailHeaderView: View {
                 recipients("to_header", email.to)
                 recipients("cc_header", email.cc)
                 if let date: Date = email.sent ?? email.received {
-                    Text(date, format: .dateTime.weekday(.wide).day().month(.wide).year().hour().minute())
+                    Text(verbatim: date.timestamp)
+                        .accessibilityLabel(date.spoken)
+                        .monospacedDigit()
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .padding(.top, 4.0)

@@ -342,6 +342,33 @@ public class IMAPClient {
         return message
     }
 
+    /// Save a message in a mailbox.
+    public func append(_ message: Data, to name: MailboxName, flags: [Flag]) async throws {
+        logger?.info("Saving message in \(name)…")
+        do {
+            try await execute(command: AppendCommand(message, to: name, flags: flags))
+        } catch {
+            try? disconnect()  // The server could take the next command for the rest of the message
+            throw error
+        }
+    }
+
+    /// Add a flag to messages in the selected mailbox, or remove it.
+    public func store(_ flag: Flag, _ isSet: Bool, for uids: UIDSet) async throws {
+        logger?.info("Changing flag…")
+        let flags: StoreFlags = isSet ? .add(silent: true, list: [flag]) : .remove(silent: true, list: [flag])
+        try await execute(command: UIDStoreCommand(uids, data: .flags(flags)))
+    }
+
+    /// Delete messages in the selected mailbox for good.
+    ///
+    /// Without `UIDPLUS` they are only marked as deleted, because the server would also remove messages that another app marked.
+    public func delete(_ uids: UIDSet) async throws {
+        try await store(.deleted, true, for: uids)
+        guard capabilities.contains(.uidPlus) else { return }
+        try await execute(command: UIDExpungeCommand(uids))
+    }
+
     public init(
         _ server: Server,
         logger: Logger? = Logger(subsystem: "net.thunderbird", category: "IMAP")
@@ -400,8 +427,10 @@ public class IMAPClient {
         }
         do {
             try await channel.pipeline.addHandler(handler).get()
-            let message: IMAPClientHandler.Message = IMAPClientHandler.OutboundIn.part(.tagged(command.tagged(tag)))
-            try await channel.writeAndFlush(message).get()
+            for part in command.parts(tag) {
+                // Not awaited: the rest of an append is written once the server asks for it, which it may never do
+                channel.writeAndFlush(IMAPClientHandler.OutboundIn.part(part)).whenFailure { promise.fail($0) }
+            }
             let result: T.Result = try await promise.futureResult.get()
             logger?.debug("\(command.description.capitalized(.sentence)) succeeded")
             if let clientBug = handler.clientBug {

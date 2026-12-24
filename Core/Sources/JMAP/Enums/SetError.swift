@@ -6,7 +6,8 @@ import Foundation
 
 /// Errors encountered during a `set` ``Method`` operation, returned exclusively in ``MethodResponse``
 public enum SetError: String, CaseIterable, CustomStringConvertible, Error, Identifiable {
-    case forbidden
+    case forbidden, forbiddenFrom, forbiddenToSend
+    case invalidEmail, invalidRecipients, noRecipients, tooManyRecipients
     case invalidPatch, invalidProperties
     case mailboxHasEmail
     case notFound
@@ -39,6 +40,12 @@ public enum SetError: String, CaseIterable, CustomStringConvertible, Error, Iden
     public var description: String {
         switch self {
         case .forbidden: "Forbidden"
+        case .forbiddenFrom: "Forbidden sender"
+        case .forbiddenToSend: "Forbidden to send"
+        case .invalidEmail: "Invalid email"
+        case .invalidRecipients: "Invalid recipients"
+        case .noRecipients: "No recipients"
+        case .tooManyRecipients: "Too many recipients"
         case .invalidPatch: "Invalid patch"
         case .invalidProperties: "Invalid properties"
         case .mailboxHasEmail: "Mailbox has email"
