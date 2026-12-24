@@ -95,6 +95,7 @@ public final class AccountManager {
     public func deleteAccounts() {
         error = nil
         do {
+            allAccounts.forEach { $0.deleteAuthorization() }
             URLCredentialStorage.shared.deleteAuthorizations()
             try FileManager.default.write([], to: .accounts)
             for account in allAccounts {
