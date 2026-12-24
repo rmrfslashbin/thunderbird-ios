@@ -4,6 +4,7 @@
 
 import Core
 import Foundation
+import PDFKit
 import SwiftUI
 import Testing
 @testable import Thunderbird
@@ -15,6 +16,28 @@ import WebKit
         #expect(document.html.contains("1 &lt; 2 &amp; &lt;b&gt;\n"))
         #expect(document.html.contains(#"<a href="https://example.com/?a=1&amp;b=2">https://example.com/?a=1&amp;b=2</a>"#))
     }
+
+    #if os(iOS)
+    //Expect: A PDF named after the subject, with who wrote it above the text, on as many pages as it takes.
+    @Test(arguments: [false, true]) func pdf(_ isHTML: Bool) async throws {
+        let lines: [String] = (1...120).map { "Line \($0) <end>" }
+        let body: EmailBody =
+            isHTML
+            ? EmailBody(html: "<!DOCTYPE html><html><head><style>div { display: none }</style></head><body style='background: black; color: white'>\((1...120).map { "<p>Line \($0) &lt;end&gt;</p>" }.joined())</body></html>")
+            : EmailBody(text: lines.joined(separator: "\n"))
+        let email: Email = Email(
+            from: [EmailAddress("ann@example.com", label: "Ann <b>Example")], to: [EmailAddress("bob@example.com")], sent: Date(timeIntervalSince1970: 0.0), subject: "Plan: 1/2",
+            body: body)
+        let url: URL = try await PrintedEmail(email, allowsRemoteContent: false).pdf()
+        #expect(url.lastPathComponent == "Plan- 1-2.pdf")
+        let document: PDFDocument = try #require(PDFDocument(url: url))
+        let text: String = document.string ?? ""
+        #expect(document.pageCount > 1)
+        for expected in ["Plan: 1/2", "Ann <b>Example", "bob@example.com", "19", "Line 1 <end>", "Line 120 <end>"] {
+            #expect(text.contains(expected), "\(expected)")
+        }
+    }
+    #endif
 
     @Test func document_isNil_whenThereIsNoText() {
         #expect(MessageDocument(EmailBody(text: " \n ")) == nil)

@@ -197,6 +197,10 @@
 "to_header" = "To";
 "from_header" = "From";
 "reply_to_header" = "Reply To";
+"date_header" = "Date";
+"files_header" = "Files";
+"print_button" = "Print";
+"share_button" = "Share as PDF";
 "cc_header" = "CC";
 "bcc_header" = "BCC";
 "subject_header" = "Subject";
