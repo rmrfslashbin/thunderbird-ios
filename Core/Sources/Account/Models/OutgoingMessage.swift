@@ -45,6 +45,8 @@ public struct OutgoingMessage: Codable, Equatable, Identifiable, Sendable {
     public let id: UUID
     /// The account to send from.
     public var accountID: UUID
+    /// Which of the account's addresses to send from; `nil` for its usual one.
+    public var sender: EmailAddress?
     public var to: [EmailAddress] = []
     public var cc: [EmailAddress] = []
     public var bcc: [EmailAddress] = []
@@ -62,6 +64,7 @@ public struct OutgoingMessage: Codable, Equatable, Identifiable, Sendable {
     public init(from account: Account) {
         id = UUID()
         accountID = account.id
+        sender = account.sender
     }
 
     /// Continues a saved draft.
@@ -69,6 +72,7 @@ public struct OutgoingMessage: Codable, Equatable, Identifiable, Sendable {
     /// - Parameter email: The draft, with its body.
     public init(draft email: Email, in account: Account) {
         self.init(from: account)
+        sender = account.identity(in: email.from) ?? sender
         to = email.to.flatMap(\.addresses).compactMap(\.asTyped)
         cc = email.cc.flatMap(\.addresses).compactMap(\.asTyped)
         bcc = email.bcc.flatMap(\.addresses).compactMap(\.asTyped)
@@ -91,6 +95,8 @@ public struct OutgoingMessage: Codable, Equatable, Identifiable, Sendable {
         self.init(from: account)
         let own: Set<String> = Set(account.identities.map { $0.value.lowercased() })
         let author: [EmailAddress] = (email.from.isEmpty ? email.sender : email.from).flatMap(\.addresses)
+        // From the address that the email came to, or that one's own email came from
+        sender = account.identity(in: email.from) ?? account.identity(in: email.to + email.cc + email.bcc) ?? sender
         var seen: Set<String> = own
         func others(_ addresses: [EmailAddress]) -> [EmailAddress] {
             addresses.filter { seen.insert($0.value.lowercased()).inserted }
@@ -123,6 +129,7 @@ public struct OutgoingMessage: Codable, Equatable, Identifiable, Sendable {
     ///   - introduction: The lines above its text, which say who wrote it and when.
     public init(forwarding email: Email, introduction: String, in account: Account) {
         self.init(from: account)
+        sender = account.identity(in: email.to + email.cc + email.bcc) ?? sender
         subject = (email.subject ?? "").prefixed("Fwd:")
         text = "\n\n\(introduction)\n\n\(email.body?.plainText ?? "")"
         files = email.body?.attachments.map { File($0) } ?? []
@@ -140,6 +147,12 @@ public struct OutgoingMessage: Codable, Equatable, Identifiable, Sendable {
         return SMTP.Email(
             sender: sender, recipients: to, copied: cc, blindCopied: bcc, subject: subject, inReplyTo: inReplyTo, references: references,
             body: try MIME.Body(part: part))
+    }
+}
+
+private extension Account {
+    func identity(in addresses: [EmailAddressProtocol]) -> EmailAddress? {
+        addresses.lazy.flatMap(\.addresses).compactMap { self.identity($0.value) }.first
     }
 }
 
