@@ -14,7 +14,9 @@ import SwiftUI
 final class MailActions {
     /// Where to move emails.
     enum Destination: Equatable {
-        case archive, trash
+        case archive, trash, junk
+        /// Back to the inbox, from the junk mailbox.
+        case notJunk
         case mailbox(Mailbox)
         /// Nowhere: delete them for good.
         case nowhere
@@ -78,22 +80,29 @@ final class MailActions {
         if !hidden.contains(email.id) { gone.remove(email.id) }
     }
 
-    func move(_ email: Email, from mailbox: Mailbox, to destination: Destination, in account: Account) {
-        let reference: EmailReference = EmailReference(email, in: account)
-        move(email.id, to: destination) {
+    func move(_ emails: [Email], from mailbox: Mailbox, to destination: Destination, in account: Account) {
+        let hidden: Set<Email.ID> = hidden
+        let emails: [Email] = emails.filter { !hidden.contains($0.id) }
+        let references: [EmailReference] = emails.map { EmailReference($0, in: account) }
+        move(Set(emails.map(\.id)), to: destination) {
             switch destination {
-            case .archive: try await account.archive(email, from: mailbox)
-            case .trash: try await account.move([reference], from: mailbox, to: .trash)
-            case .mailbox(let target): try await account.move([reference], from: mailbox, to: target)
-            case .nowhere: try await account.delete(reference)
+            case .archive: try await account.archive(emails, from: mailbox)
+            case .trash: try await account.move(references, from: mailbox, to: .trash)
+            case .junk: try await account.setJunk(true, for: references, from: mailbox)
+            case .notJunk: try await account.setJunk(false, for: references, from: mailbox)
+            case .mailbox(let target): try await account.move(references, from: mailbox, to: target)
+            case .nowhere:
+                for reference in references {
+                    try await account.delete(reference)
+                }
             }
         }
     }
 
-    func move(_ id: Email.ID, to destination: Destination, commit: @escaping () async throws -> Void) {
-        guard !hidden.contains(id) else { return }
+    func move(_ ids: Set<Email.ID>, to destination: Destination, commit: @escaping () async throws -> Void) {
+        guard !ids.isEmpty, hidden.isDisjoint(with: ids) else { return }
         commitNow()
-        pending = Pending(destination: destination, emails: [id], commit: commit)
+        pending = Pending(destination: destination, emails: ids, commit: commit)
         guard destination != .nowhere else {
             commitNow()  // Asked for before, so there's nothing to undo
             return
@@ -133,22 +142,30 @@ final class MailActions {
     }
 
     /// Adds a flag, or removes it. Shows at once, and is taken back if the server refuses.
-    func set(_ flag: Flag, _ isSet: Bool, for email: Email, in account: Account) {
-        let reference: EmailReference = EmailReference(email, in: account)
-        set(flag, isSet, for: email.id) {
-            try await account.set(flag, isSet, for: [reference])
+    func set(_ flag: Flag, _ isSet: Bool, for emails: [Email], in account: Account) {
+        let emails: [Email] = emails.filter { $0.flags.contains(flag) != isSet }
+        guard !emails.isEmpty else { return }
+        set(flag, isSet, for: Set(emails.map(\.id))) {
+            try await account.set(flag, isSet, for: emails.map { EmailReference($0, in: account) })
         }
     }
 
-    @discardableResult func set(_ flag: Flag, _ isSet: Bool, for id: Email.ID, commit: @escaping () async throws -> Void) -> Task<Void, Never> {
-        loader.update(id) { $0.set(flag, isSet) }
+    /// Marks everything in the mailbox as read, also what isn't in the list yet.
+    func markAllRead(in mailbox: Mailbox, of account: Account) {
+        set(.seen, true, for: Set(emails.filter(\.isUnread).map(\.id))) {
+            try await account.markAllRead(in: mailbox)
+        }
+    }
+
+    @discardableResult func set(_ flag: Flag, _ isSet: Bool, for ids: Set<Email.ID>, commit: @escaping () async throws -> Void) -> Task<Void, Never> {
+        loader.update(ids) { $0.set(flag, isSet) }
         return Task {
             await withBackgroundTime {
                 do {
                     try await commit()
                     changes += 1
                 } catch {
-                    loader.update(id) { $0.set(flag, !isSet) }
+                    loader.update(ids) { $0.set(flag, !isSet) }
                     self.error = AccountError(error) ?? error
                 }
             }
@@ -185,8 +202,15 @@ extension Email {
 struct UndoBar: View {
     let actions: MailActions
 
+    private func title(_ pending: MailActions.Pending) -> String {
+        let title: String = title(pending.destination)
+        return pending.emails.count > 1 ? String(localized: "undo_count \(title) \(pending.emails.count)") : title
+    }
+
     private func title(_ destination: MailActions.Destination) -> String {
         switch destination {
+        case .junk: String(localized: "undo_junk")
+        case .notJunk: String(localized: "undo_moved \(Mailbox("INBOX", role: .inbox).displayName)")
         case .archive: String(localized: "undo_archived")
         case .trash: String(localized: "undo_trashed")
         case .mailbox(let mailbox): String(localized: "undo_moved \(mailbox.displayName)")
@@ -198,7 +222,7 @@ struct UndoBar: View {
     var body: some View {
         if let pending: MailActions.Pending = actions.pending {
             HStack(spacing: 16.0) {
-                Text(verbatim: title(pending.destination))
+                Text(verbatim: title(pending))
                     .lineLimit(1)
                 Button("undo_button") {
                     withAnimation { actions.undo() }
@@ -213,7 +237,7 @@ struct UndoBar: View {
             .padding(.bottom, 8.0)
             .transition(.opacity)
             .onAppear {
-                AccessibilityNotification.Announcement(title(pending.destination)).post()
+                AccessibilityNotification.Announcement(title(pending)).post()
             }
             .id(pending.id)
         }
@@ -302,29 +326,49 @@ struct MovePicker: View {
     }
 }
 
-/// An email and what can be done with it, as buttons for a swipe, a menu or a toolbar.
+/// Emails and what can be done with them, as buttons for a swipe, a menu or a toolbar.
 struct MailActionButtons {
     let actions: MailActions
-    let email: Email
+    let emails: [Email]
     let mailbox: Mailbox
     let account: Account
+    /// Called when a button was used.
+    var done: @MainActor () -> Void = {}
 
+    @MainActor private func move(to destination: MailActions.Destination) {
+        withAnimation { actions.move(emails, from: mailbox, to: destination, in: account) }
+        done()
+    }
+
+    // One unread email among them is enough, so that the first tap makes them all alike
     @MainActor var read: some View {
-        Button(email.isUnread ? "mark_read_button" : "mark_unread_button", systemImage: email.isUnread ? "envelope.open" : "envelope.badge") {
-            actions.set(.seen, email.isUnread, for: email, in: account)
+        let isUnread: Bool = emails.contains(where: \.isUnread)
+        return Button(isUnread ? "mark_read_button" : "mark_unread_button", systemImage: isUnread ? "envelope.open" : "envelope.badge") {
+            actions.set(.seen, isUnread, for: emails, in: account)
+            done()
         }
     }
 
     @MainActor var flag: some View {
-        Button(email.hasFlag(.flagged) ? "unflag_button" : "flag_button", systemImage: email.hasFlag(.flagged) ? "flag.slash" : "flag") {
-            actions.set(.flagged, !email.hasFlag(.flagged), for: email, in: account)
+        let isFlagged: Bool = !emails.isEmpty && emails.allSatisfy { $0.hasFlag(.flagged) }
+        return Button(isFlagged ? "unflag_button" : "flag_button", systemImage: isFlagged ? "flag.slash" : "flag") {
+            actions.set(.flagged, !isFlagged, for: emails, in: account)
+            done()
+        }
+    }
+
+    @MainActor @ViewBuilder var junk: some View {
+        if mailbox.role == .junk {
+            Button("not_junk_button", systemImage: "tray.and.arrow.down") { move(to: .notJunk) }
+        } else if ![.drafts, .sent].contains(mailbox.role) {
+            Button("junk_button", systemImage: "xmark.bin") { move(to: .junk) }
         }
     }
 
     @MainActor @ViewBuilder var archive: some View {
         if !mailbox.isArchive, ![.drafts, .trash].contains(mailbox.role) {
             Button("archive_button", systemImage: "archivebox") {
-                withAnimation { actions.move(email, from: mailbox, to: .archive, in: account) }
+                move(to: .archive)
             }
         }
     }
@@ -335,7 +379,7 @@ struct MailActionButtons {
             if mailbox.role == .trash {
                 confirm()
             } else {
-                withAnimation { actions.move(email, from: mailbox, to: .trash, in: account) }
+                move(to: .trash)
             }
         }
     }

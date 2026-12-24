@@ -24,7 +24,7 @@ import Testing
     //Expect: Hide the email, tell the server nothing, and show it again.
     @Test func undo() async {
         let actions: MailActions = await actions()
-        actions.move("1", to: .archive) { Issue.record("Committed") }
+        actions.move(["1"], to: .archive) { Issue.record("Committed") }
         #expect(ids(actions) == ["2"])
         actions.undo()
         #expect(ids(actions) == ["1", "2"])
@@ -36,7 +36,7 @@ import Testing
         let actions: MailActions = await actions(delay: .milliseconds(20))
         await confirmation { confirm in
             await withCheckedContinuation { continuation in
-                actions.move("1", to: .trash) {
+                actions.move(["1"], to: .trash) {
                     confirm()
                     continuation.resume()
                 }
@@ -50,8 +50,8 @@ import Testing
     @Test func move_commitsPrevious() async {
         let actions: MailActions = await actions()
         await withCheckedContinuation { continuation in
-            actions.move("1", to: .archive) { continuation.resume() }
-            actions.move("2", to: .archive) { Issue.record("Committed") }
+            actions.move(["1"], to: .archive) { continuation.resume() }
+            actions.move(["2"], to: .archive) { Issue.record("Committed") }
         }
         #expect(ids(actions) == [])
         actions.undo()
@@ -61,7 +61,7 @@ import Testing
     //Expect: Show the email again, and say why.
     @Test func move_restoresEmail_whenServerRefuses() async {
         let actions: MailActions = await actions()
-        actions.move("1", to: .archive) { throw Failure() }
+        actions.move(["1"], to: .archive) { throw Failure() }
         await actions.commitNow()?.value
         #expect(ids(actions) == ["1", "2"])
         #expect(actions.error is Failure)
@@ -70,11 +70,11 @@ import Testing
     //Expect: Change the flag at once, and take it back if the server refuses.
     @Test func set() async {
         let actions: MailActions = await actions()
-        let failing: Task<Void, Never> = actions.set(.flagged, true, for: "1") { throw Failure() }
+        let failing: Task<Void, Never> = actions.set(.flagged, true, for: ["1"]) { throw Failure() }
         #expect(actions.flags(of: Email(id: "1")) == [.flagged])
         await failing.value
         #expect(actions.flags(of: Email(id: "1")) == [])
-        await actions.set(.seen, true, for: "1") {}.value
+        await actions.set(.seen, true, for: ["1"]) {}.value
         #expect(actions.flags(of: Email(id: "1")) == [.seen])
     }
 
@@ -88,7 +88,28 @@ import Testing
         #expect(actions.email(1, after: Email(id: "3")) == nil)
         #expect(actions.email(-1, after: Email(id: "1")) == nil)
         #expect(actions.email(1, after: Email(id: "gone")) == nil)
-        actions.move("2", to: .archive) {}
+        actions.move(["2"], to: .archive) {}
         #expect(actions.email(1, after: Email(id: "1"))?.id == "3")
+    }
+
+    //Expect: Move several at once, and bring them all back together.
+    @Test func move_several() async {
+        let actions: MailActions = await actions()
+        actions.move(["1", "2"], to: .junk) { Issue.record("Committed") }
+        #expect(ids(actions) == [])
+        #expect(actions.pending?.emails.count == 2)
+        actions.undo()
+        #expect(ids(actions) == ["1", "2"])
+        actions.move([], to: .junk) { Issue.record("Committed") }
+        #expect(actions.pending == nil)
+    }
+
+    //Expect: Change the flag of all, and take it back from all if the server refuses.
+    @Test func set_several() async {
+        let actions: MailActions = await actions()
+        let failing: Task<Void, Never> = actions.set(.seen, true, for: ["1", "2"]) { throw Failure() }
+        #expect(actions.emails.allSatisfy { !$0.isUnread })
+        await failing.value
+        #expect(actions.emails.allSatisfy { $0.isUnread })
     }
 }

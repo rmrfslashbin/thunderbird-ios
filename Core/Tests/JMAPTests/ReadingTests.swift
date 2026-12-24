@@ -24,6 +24,20 @@ struct ReadingTests {
         #expect((second["properties"] as? [String])?.contains("preview") == true)
     }
 
+    //Expect: Ask for emails that meet every condition, or for just the mailbox.
+    @Test func filter_combinesConditions() throws {
+        func object(_ conditions: [Email.Condition]) throws -> [String: Any] {
+            let query: Email.QueryMethod = try Email.QueryMethod("a", filter: .all(conditions))
+            let body: Data = try #require(try URLRequest.jmapAPI([query], url: api, authorization: .bearer("t")).httpBody)
+            let calls: [[Any]] = try #require((try JSONSerialization.jsonObject(with: body) as? [String: Any])?["methodCalls"] as? [[Any]])
+            return try #require((calls[0][1] as? [String: Any])?["filter"] as? [String: Any])
+        }
+        #expect((try object([.inMailbox("m")])["conditions"] as? [[String: Any]])?.count == 1)
+        let both: [String: Any] = try object([.inMailbox("m"), .notKeyword("$seen")])
+        #expect(both["operator"] as? String == "AND")
+        #expect((both["conditions"] as? [[String: Any]])?.compactMap { $0["notKeyword"] as? String } == ["$seen"])
+    }
+
     //Expect: Read every mailbox, with its parent, and no role for one the app doesn't know.
     //Case: When a server has roles of its own.
     @Test func mailbox_decodesUnknownRoleAndParent() throws {

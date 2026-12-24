@@ -452,10 +452,13 @@ extension Account {
     ///   - mailbox: The mailbox.
     ///   - limit: The most emails to fetch.
     ///   - text: Only fetch emails that contain all of these words, anywhere.
+    ///   - filter: Only fetch emails that it lets through.
     ///   - email: Only fetch emails older than this one, the last of the page before.
     /// - Throws: An error if fetching fails, or ``IMAPError/unexpectedResponse(_:)`` if the server didn't say how many
     ///   messages the mailbox holds, or if it renumbered them since `email` was fetched.
-    public func page(of mailbox: Mailbox, limit: Int = visibleLimit, containing text: String? = nil, after email: Email? = nil) async throws -> EmailPage {
+    public func page(of mailbox: Mailbox, limit: Int = visibleLimit, containing text: String? = nil, filter: EmailFilter = .all, after email: Email? = nil) async throws
+        -> EmailPage
+    {
         switch emailProtocol {
         case .imap:
             return try await withIMAP(isRepeatable: true) { client in
@@ -472,7 +475,7 @@ extension Account {
                 guard count > 0 else {
                     return EmailPage()  // Fetching from an empty mailbox is an error on some servers
                 }
-                var isSearch: Bool = text != nil
+                var isSearch: Bool = text != nil || filter != .all
                 if let uid: UID = email?.uid, !isSearch {
                     if let number: Int = try await client.sequenceNumber(of: uid) {
                         count = number - 1
@@ -483,7 +486,7 @@ extension Account {
                 let messages: MessageSet
                 let hasOlder: Bool
                 if isSearch {
-                    let uids: [UID] = try await client.search(text, before: email?.uid)
+                    let uids: [UID] = try await client.search(text, isUnseen: filter == .unread, isFlagged: filter == .flagged, before: email?.uid)
                     guard let newest: UIDSet = UIDSet(uids.suffix(limit)) else { return EmailPage() }
                     messages = try await client.fetch(uid: newest)
                     hasOlder = uids.count > limit
@@ -496,18 +499,33 @@ extension Account {
             }
         case .jmap:
             return try await withJMAP { client in
-                var target: JMAP.Mailbox = JMAP.Mailbox(name: mailbox.name, id: mailbox.id)
-                if mailbox.role == .inbox {
-                    // Asked for before the mailboxes were listed, so its id isn't known
-                    guard let inbox: JMAP.Mailbox = try await client.mailboxes().first(where: { $0.role == .inbox }) else {
-                        throw JMAPError.method(.invalidArguments)
-                    }
-                    target = inbox
+                var conditions: [JMAP.Email.Condition] = text.map { [.text($0)] } ?? []
+                switch filter {
+                case .all: break
+                case .unread: conditions.append(.notKeyword("\(JMAP.Email.Keyword.seen)"))
+                case .flagged: conditions.append(.hasKeyword("\(JMAP.Email.Keyword.flagged)"))
                 }
-                let (emails, state): ([JMAP.Email], String?) = try await client.emails(in: target, limit: limit, containing: text, after: email?.id)
+                var anchor: String? = email?.id
+                if filter != .all, let received: Date = email?.received {
+                    // It may have been read since, and so not be in the list anymore. The time goes on from there as well.
+                    // Emails of the same second come again.
+                    conditions.append(.before(received.addingTimeInterval(1.0)))
+                    anchor = nil
+                }
+                let (emails, state): ([JMAP.Email], String?) = try await client.emails(
+                    in: try await Self.resolved(mailbox, client), limit: limit, where: conditions, after: anchor)
                 return EmailPage(emails: emails.map { Email($0) }, hasOlder: emails.count >= limit, state: state)
             }
         }
+    }
+
+    // The inbox can be asked for before the mailboxes were listed, so its id may not be known
+    static func resolved(_ mailbox: Mailbox, _ client: JMAPClient) async throws -> JMAP.Mailbox {
+        guard mailbox.role == .inbox else { return JMAP.Mailbox(name: mailbox.name, id: mailbox.id) }
+        guard let inbox: JMAP.Mailbox = try await client.mailboxes().first(where: { $0.role == .inbox }) else {
+            throw JMAPError.method(.invalidArguments)
+        }
+        return inbox
     }
 
     /// Whether anything may have changed since a page was fetched. IMAP can't tell, so it always may have.

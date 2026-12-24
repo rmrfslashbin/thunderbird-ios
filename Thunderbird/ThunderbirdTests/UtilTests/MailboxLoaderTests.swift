@@ -139,9 +139,9 @@ import Testing
     @Test func search() async {
         let loader = MailboxLoader()
         await loader.load(inbox) { _, _ in page(1...3) }
-        await loader.load(inbox, search: "a") { _, _ in page(2...2, hasOlder: false) }
+        await loader.load(inbox, search: MailboxLoader.Search(text: "a")) { _, _ in page(2...2, hasOlder: false) }
         #expect(subjects(loader) == ["2"])
-        await loader.load(inbox, search: "b") { _, _ in
+        await loader.load(inbox, search: MailboxLoader.Search(text: "b")) { _, _ in
             await loader.load(inbox) { _, _ in throw CancellationError() }
             return page(3...3)
         }
@@ -203,6 +203,19 @@ import Testing
     @Test(arguments: [("  One\r\n\ttwo  ", "One two"), (" \n ", nil), (nil, nil)] as [(String?, String?)])
     func previewText(_ preview: String?, _ expected: String?) {
         #expect(Email(preview: preview).previewText == expected)
+    }
+
+    //Expect: Keep the whole mailbox while a filter shows some of it, and never save only those.
+    @Test func filter() async {
+        let loader = MailboxLoader()
+        await loader.load(inbox) { [Email(subject: "One"), Email(subject: "Two")] }
+        await loader.load(inbox, search: MailboxLoader.Search(filter: .unread)) { _, page in
+            #expect(page == nil)  // The whole mailbox says nothing about the filtered one
+            return EmailPage(emails: [Email(subject: "Two")])
+        }
+        #expect(subjects(loader) == ["Two"])
+        await loader.load(inbox) { _, _ in nil }
+        #expect(subjects(loader) == ["One", "Two"])
     }
 }
 
