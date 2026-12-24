@@ -105,7 +105,7 @@ struct ReadEmailView: View {
                 Button("retry_button") {
                     Task { await load() }
                 }
-                .buttonStyle(.borderedProminent)
+                .prominentButton()
             }
             .padding(.top, 32.0)
         }

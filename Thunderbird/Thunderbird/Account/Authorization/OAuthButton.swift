@@ -105,14 +105,14 @@ struct OAuthButton: View {
                 Button("account_sign_out_button", role: .destructive) {
                     account.authorization = .none
                 }
-                .buttonStyle(.borderedProminent)
+                .prominentButton()
             case .expiredToken, .emptyToken:
                 Button(action: {
                     Task { await authenticate() }
                 }) {
                     Text("account_oauth_sign_in_button")
                 }
-                .buttonStyle(.borderedProminent)
+                .prominentButton()
                 .disabled(authConfig == nil)
             }
         }

@@ -15,7 +15,7 @@ struct ContentView: View {
             if accountManager.allAccounts.isEmpty {
                 WelcomeScreen($isPresented)
             } else {
-                EmailListView()
+                MailView()
             }
         }
         .sheet(isPresented: $isPresented) {

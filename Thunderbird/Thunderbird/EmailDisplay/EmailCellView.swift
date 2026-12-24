@@ -10,12 +10,11 @@ import SwiftUI
 struct EmailCellView: View {
     let email: Email
 
-    @Environment(FeatureFlags.self) private var flags: FeatureFlags
     @ScaledMetric(relativeTo: .headline) private var dotSize: CGFloat = 10.0
 
     private var date: String? {
         (email.received ?? email.sent).map {
-            SmartDateFormatter().dateFormatter(date: $0, isSmartDate: !flags.flagForKey(key: Flag.fullDate.rawValue))
+            SmartDateFormatter().dateFormatter(date: $0, isSmartDate: true)
         }
     }
 
@@ -97,9 +96,6 @@ extension Email {
 }
 
 #Preview("Email Cell") {
-    @Previewable @State var flags: FeatureFlags = FeatureFlags(distribution: .current)
-
     EmailCellView(email: Email(from: [EmailAddress("ann@example.com", label: "Ann Example")], sent: Date(), subject: "Quarterly plan", flags: [.flagged], hasAttachments: true, preview: "The draft is attached. Comments by Friday, please."))
-        .environment(flags)
         .padding()
 }
