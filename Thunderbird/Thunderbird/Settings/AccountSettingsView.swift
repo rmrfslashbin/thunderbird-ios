@@ -53,6 +53,15 @@ struct AccountSettingsView: View {
                 } footer: {
                     Text("archive_folders_footer")
                 }
+                if account.mayHaveRules {
+                    Section {
+                        NavigationLink {
+                            RulesView(account)
+                        } label: {
+                            Label("rules_title", systemImage: "line.3.horizontal.decrease.circle")
+                        }
+                    }
+                }
                 Section {
                     Button("account_server_edit_configuration", systemImage: "server.rack") { editsServers = true }
                     Button("account_remove", systemImage: "trash", role: .destructive) { isRemoving = true }

@@ -83,6 +83,13 @@ final class MailActions {
         return emails.first { $0.id == email.id }?.flags
     }
 
+    /// Notes that emails were moved by something else than ``move(_:from:to:)``.
+    func left(_ ids: Set<Email.ID>) {
+        loader.remove(ids)
+        gone.formUnion(ids)
+        changes += 1
+    }
+
     /// Notes that the email was opened, from wherever it is now.
     func opened(_ email: Email) {
         if !hidden.contains(email.id) { gone.remove(email.id) }
@@ -282,29 +289,45 @@ struct MovePicker: View {
     init(account: Account, current: Mailbox, select: @escaping (Mailbox) -> Void) {
         self.account = account
         self.current = current
+        self.title = "move_title"
+        self.select = { mailbox, _ in select(mailbox) }
+    }
+
+    /// Chooses a folder of the person's own, for a rule to file into.
+    ///
+    /// - Parameter select: Called with the chosen mailbox and all of the account's.
+    init(account: Account, title: LocalizedStringKey, select: @escaping (Mailbox, [Mailbox]) -> Void) {
+        self.account = account
+        self.current = nil
+        self.title = title
         self.select = select
     }
 
     @Environment(\.dismiss) private var dismiss: DismissAction
     @State private var manager: FolderManager?
+    @State private var mailboxes: [Mailbox] = []
     @State private var error: Error?
     private let account: Account
-    private let current: Mailbox
-    private let select: (Mailbox) -> Void
+    private let current: Mailbox?
+    private let title: LocalizedStringKey
+    private let select: (Mailbox, [Mailbox]) -> Void
 
     private func load() async {
         error = nil
         do {
             let manager: FolderManager = FolderManager(account: account)
-            await manager.refreshFolders(mailboxes: try await account.mailboxes())
+            mailboxes = try await account.mailboxes()
+            await manager.refreshFolders(mailboxes: mailboxes)
             self.manager = manager
         } catch {
             self.error = AccountError(error) ?? error
         }
     }
 
-    private func isCurrent(_ mailbox: Mailbox) -> Bool {
-        MailboxSelection(accountID: account.id, mailbox: mailbox).isSame(as: MailboxSelection(accountID: account.id, mailbox: current))
+    private func isExcluded(_ mailbox: Mailbox) -> Bool {
+        // A rule may not lose mail, and what isn't filed is in the inbox anyway
+        guard let current else { return [.inbox, .trash, .junk, .drafts, .sent].contains(mailbox.role) }
+        return MailboxSelection(accountID: account.id, mailbox: mailbox).isSame(as: MailboxSelection(accountID: account.id, mailbox: current))
     }
 
     // MARK: View
@@ -313,13 +336,13 @@ struct MovePicker: View {
             List {
                 if let manager {
                     ForEach(MailboxRow.rows(manager.folders, in: account.id)) { row in
-                        let mailbox: Mailbox? = row.folder.mailbox.flatMap { isCurrent($0) || !$0.rights.mayAddItems ? nil : $0 }
+                        let mailbox: Mailbox? = row.folder.mailbox.flatMap { isExcluded($0) || !$0.rights.mayAddItems ? nil : $0 }
                         MailboxRowView(
                             row: row, showsCount: false,
                             select: mailbox.map { mailbox in
                                 {
                                     dismiss()
-                                    select(mailbox)
+                                    select(mailbox, mailboxes)
                                 }
                             })
                     }
@@ -341,7 +364,7 @@ struct MovePicker: View {
                     ProgressView("mailboxes_loading")
                 }
             }
-            .navigationTitle("move_title")
+            .navigationTitle(title)
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif

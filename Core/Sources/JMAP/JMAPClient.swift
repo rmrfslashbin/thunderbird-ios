@@ -295,7 +295,7 @@ public class JMAPClient {
     }
 
     private let logger: Logger?
-    private var authorization: Authorization
+    var authorization: Authorization
 
     var currentSession: Session {
         get async throws {

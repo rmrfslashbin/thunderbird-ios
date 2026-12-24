@@ -18,8 +18,21 @@ extension Error {
         case let error as NotificationSignIn.Failure where error == .closedBySystem: String(localized: "error_sign_in_closed")
         #endif
         case let error as FolderError: error.text
+        case let error as MailRuleError: error.text
         case let error as TokenError: error.isTemporary ? String(localized: "error_offline") : String(localized: "error_sign_in_again")
         default: String(localized: "error_other \(localizedDescription)")
+        }
+    }
+}
+
+private extension MailRuleError {
+    var text: String {
+        switch self {
+        case .unsupported: String(localized: "error_rules_unsupported")
+        case .notIncluded(let name): String(localized: "error_rules_not_included \(name)")
+        case .switchedOff: String(localized: "error_rules_off")
+        case .changedElsewhere: String(localized: "error_rules_foreign")
+        case .conflict: String(localized: "error_rules_conflict")
         }
     }
 }

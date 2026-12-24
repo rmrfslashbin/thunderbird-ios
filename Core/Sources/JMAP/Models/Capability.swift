@@ -12,6 +12,7 @@ public struct Capability: Decodable, Sendable {
         case contacts = "urn:ietf:params:jmap:contacts"
         case core = "urn:ietf:params:jmap:core"
         case mail = "urn:ietf:params:jmap:mail"
+        case sieve = "urn:ietf:params:jmap:sieve"
         case submission = "urn:ietf:params:jmap:submission"
 
         /// Required for `CustomStringConvertible` conformance.
