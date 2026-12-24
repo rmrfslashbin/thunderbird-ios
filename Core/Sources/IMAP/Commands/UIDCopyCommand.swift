@@ -17,7 +17,7 @@ struct UIDCopyCommand: IMAPCommand {
 
     // MARK: IMAPCommand
     typealias Result = Void
-    typealias Handler = VoidResultHandler
+    typealias Handler = TaggedResultHandler
 
     var name: String { "copy" }
 

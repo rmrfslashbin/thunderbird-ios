@@ -15,6 +15,8 @@ struct MailView: View {
     @State private var selection: MailboxSelection?
     @State private var unfinished: UnfinishedMessage.Saved?
     @State private var finishedMessages: Int = 0
+    @State private var actions: MailActions = MailActions(MailboxLoader())
+    @Environment(\.scenePhase) private var scenePhase: ScenePhase
 
     // Made once so its `id` doesn't change and restart the load
     private static let inbox: Mailbox = Mailbox("INBOX", role: .inbox)
@@ -35,13 +37,17 @@ struct MailView: View {
                 column = .content
             }
         } content: {
-            EmailListView(shown: shown, account: shown.flatMap { accountManager.account(for: $0.accountID) }, version: finishedMessages)
+            EmailListView(shown: shown, account: shown.flatMap { accountManager.account(for: $0.accountID) }, actions: actions, version: finishedMessages)
         } detail: {
             ContentUnavailableView("email_none_selected", systemImage: "envelope")
         }
         .environment(\.compose) { message in
             unfinished = UnfinishedMessage.Saved(message: message, isSending: false)
         }
+        .onChange(of: scenePhase) {
+            if scenePhase == .background { actions.commitNow() }  // The app may not come back
+        }
+        .error($actions.error)
         .sheet(item: $unfinished) { saved in
             ComposeView(saved.message, wasSending: saved.isSending) {
                 finishedMessages += 1

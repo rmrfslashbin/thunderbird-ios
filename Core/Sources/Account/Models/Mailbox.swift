@@ -167,7 +167,7 @@ private extension IMAP.Mailbox {
     var role: Mailbox.Role? {
         for attribute in attributes {
             switch "\(String(attribute))".lowercased() {
-            case "\\archive": return .archive
+            case "\\archive", "\\all": return .archive  // Gmail archives by keeping an email only in "All Mail"
             case "\\drafts": return .drafts
             case "\\junk": return .junk
             case "\\sent": return .sent

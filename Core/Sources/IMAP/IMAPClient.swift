@@ -360,6 +360,17 @@ public class IMAPClient {
         try await execute(command: UIDStoreCommand(uids, data: .flags(flags)))
     }
 
+    /// Move messages from the selected mailbox to another.
+    public func move(_ uids: UIDSet, to name: MailboxName) async throws {
+        logger?.info("Moving messages to \(name)…")
+        if capabilities.contains(.move) {
+            try await execute(command: UIDMoveCommand(uids, to: name))
+        } else {
+            try await execute(command: UIDCopyCommand(uids, to: name))
+            try await delete(uids)
+        }
+    }
+
     /// Delete messages in the selected mailbox for good.
     ///
     /// Without `UIDPLUS` they are only marked as deleted, because the server would also remove messages that another app marked.

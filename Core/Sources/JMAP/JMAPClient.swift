@@ -127,6 +127,15 @@ public class JMAPClient {
         _ = try await set([Email.SetMethod(destroys: ids, accountID: try await accountID)])
     }
 
+    /// Moves emails between mailboxes.
+    ///
+    /// - Parameter source: The mailbox to take them out of. They stay in any others. `nil` to take them out of all.
+    public func move(emails ids: [String], from source: Mailbox?, to target: Mailbox) async throws {
+        let change: [String: Any] =
+            source.map { ["mailboxIds/\($0.id)": NSNull(), "mailboxIds/\(target.id)": true] } ?? ["mailboxIds": [target.id: true]]
+        _ = try await set([Email.SetMethod(updates: Dictionary(uniqueKeysWithValues: ids.map { ($0, change) }), accountID: try await accountID)])
+    }
+
     /// Adds a keyword to emails, or removes it.
     public func set(_ keyword: Email.Keyword, _ isSet: Bool, for ids: [String]) async throws {
         let change: [String: Any] = ["keywords/\(keyword)": isSet ? true : NSNull()]
