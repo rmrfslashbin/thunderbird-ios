@@ -36,6 +36,16 @@ import json, sys
 print(next((d["attributes"].get("seedId") or "" for d in json.load(sys.stdin)["data"] if d["attributes"]["identifier"] == sys.argv[1]), ""))' "$bundle")
 [[ -n "$team" ]] || { echo "Couldn't read the team from the App ID." >&2; exit 1; }
 
+# Xcode can't read its sign-in while the screen is locked, and then says that there is no account. So wait until it's
+# unlocked, and keep the Mac from locking by itself until the build is signed and uploaded.
+locked() { [[ "$(ioreg -n Root -d1)" == *'"CGSSessionScreenIsLocked"=Yes'* ]]; }
+if locked; then
+  echo "The Mac is locked, and Xcode can't sign. Waiting until it's unlocked…"
+  while locked; do sleep 5; done
+fi
+caffeinate -di -w $$ &
+awake=$!
+
 commit=$(git rev-parse --short HEAD)
 out="$PWD/build/release-b$build-$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$out"
@@ -66,6 +76,7 @@ cat > "$out/ExportOptions.plist" <<PLIST
 PLIST
 xcodebuild -exportArchive -archivePath "$out/Mail.xcarchive" -exportPath "$out/$dest" \
   -exportOptionsPlist "$out/ExportOptions.plist" -allowProvisioningUpdates
+kill "$awake" 2>/dev/null || true
 
 if [[ "$dest" == export ]]; then
   echo "Dry run: $(echo "$out"/export/*.ipa) (build $build, not uploaded, not tagged)"; exit 0
