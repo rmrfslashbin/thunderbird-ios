@@ -140,40 +140,42 @@ struct EmailListView: View {
     @ViewBuilder private func row(_ emails: [Email], in conversation: Conversation? = nil) -> some View {
         if let place {
             let buttons: MailActionButtons = MailActionButtons(actions: actions, emails: emails, place: place)
-            HStack {
-                link(emails)
-                if let conversation {
-                    ConversationButton(count: conversation.emails.count, isExpanded: emails.count == 1) { toggle(conversation) }
+            link(emails, inset: conversation == nil ? 0.0 : ConversationButton.width)
+                .overlay(alignment: .bottomTrailing) {
+                    if let conversation {
+                        ConversationButton(count: conversation.emails.count, isExpanded: emails.count == 1) { toggle(conversation) }
+                    }
                 }
-            }
-            .swipeActions(edge: .leading) {
-                buttons.read
-                    .tint(.blue)
-                buttons.flag
-                    .tint(.orange)
-            }
-            .swipeActions(edge: .trailing) {
-                // The first is also what a long swipe does. In the trash that asks first.
-                buttons.archive
-                    .tint(.indigo)
-                buttons.trash { deleting = Chosen(emails: emails) }
-                    .tint(.red)
-            }
-            .contextMenu {
-                buttons.read
-                buttons.flag
-                buttons.archive
-                Button("move_button", systemImage: "folder") { moving = Chosen(emails: emails) }
-                buttons.junk
-                buttons.trash { deleting = Chosen(emails: emails) }
-            }
+                // iPad fills selected rows with the app's color, but doesn't say so here
+                .environment(\.backgroundProminence, isSelecting && selected.contains(emails[0].id) ? .increased : .standard)
+                .swipeActions(edge: .leading) {
+                    buttons.read
+                        .tint(.blue)
+                    buttons.flag
+                        .tint(.orange)
+                }
+                .swipeActions(edge: .trailing) {
+                    // The first is also what a long swipe does. In the trash that asks first.
+                    buttons.archive
+                        .tint(.indigo)
+                    buttons.trash { deleting = Chosen(emails: emails) }
+                        .tint(.red)
+                }
+                .contextMenu {
+                    buttons.read
+                    buttons.flag
+                    buttons.archive
+                    Button("move_button", systemImage: "folder") { moving = Chosen(emails: emails) }
+                    buttons.junk
+                    buttons.trash { deleting = Chosen(emails: emails) }
+                }
         }
     }
 
-    @ViewBuilder private func link(_ emails: [Email]) -> some View {
+    @ViewBuilder private func link(_ emails: [Email], inset: CGFloat) -> some View {
         let email: Email = emails[0]
         if isSelecting {
-            cell(emails)  // A link would be dimmed
+            cell(emails, inset: inset)  // A link would be dimmed
         } else if shown?.mailbox.role == .drafts {
             Button {
                 open(draft: email)
@@ -188,18 +190,18 @@ struct EmailListView: View {
             NavigationLink(destination: {
                 MessagePager(email, place: place, actions: actions, loadOlder: loadOlder)
             }) {
-                cell(emails)
+                cell(emails, inset: inset)
             }
             .navigationLinkIndicatorVisibility(.hidden)
         }
     }
 
     // The newest one stands for all, but new or flagged emails among the rest must not go unnoticed
-    private func cell(_ emails: [Email]) -> some View {
+    private func cell(_ emails: [Email], inset: CGFloat) -> some View {
         var email: Email = emails[0]
         if emails.contains(where: \.isUnread) { email.set(.seen, false) }
         if emails.contains(where: { $0.hasFlag(.flagged) }) { email.set(.flagged, true) }
-        return EmailCellView(email: email)
+        return EmailCellView(email: email, inset: inset)
     }
 
     @ViewBuilder private var content: some View {
@@ -355,9 +357,10 @@ struct EmailListView: View {
         if isSelecting {
             ToolbarItem(placement: .cancellationAction) {
                 let isAll: Bool = chosen.count == actions.emails.count
-                Button(isAll ? "select_none_button" : "select_all_button") {
+                Button(isAll ? "select_none_button" : "select_all_button", systemImage: isAll ? "checklist.unchecked" : "checklist.checked") {
                     selected = isAll ? [] : Set(actions.emails.map(\.id))
                 }
+                .labelStyle(SelectAllLabelStyle())
             }
             ToolbarItemGroup(placement: .bottom) {
                 let buttons: MailActionButtons = MailActionButtons(actions: actions, emails: chosen, place: place, done: stopSelecting)
@@ -475,11 +478,31 @@ struct EmailListView: View {
     }
 }
 
+/// An icon on iPad, where the title wouldn't fit next to a text.
+private struct SelectAllLabelStyle: LabelStyle {
+    // MARK: LabelStyle
+    func makeBody(configuration: Configuration) -> some View {
+        #if os(iOS)
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            configuration.icon
+        } else {
+            configuration.title
+        }
+        #else
+        configuration.title
+        #endif
+    }
+}
+
 /// Shows how many emails a conversation has, and opens or closes it.
 private struct ConversationButton: View {
     let count: Int
     let isExpanded: Bool
     let toggle: () -> Void
+
+    static let width: CGFloat = 44.0
+
+    @Environment(\.backgroundProminence) private var prominence: BackgroundProminence
 
     // MARK: View
     var body: some View {
@@ -492,10 +515,11 @@ private struct ConversationButton: View {
                     .rotationEffect(.degrees(isExpanded ? 90.0 : 0.0))
             }
             .font(.footnote.weight(.semibold))
-            .frame(minWidth: 44.0, minHeight: 44.0, alignment: .trailing)
+            .foregroundStyle(AnyShapeStyle.mark(on: prominence))
+            .frame(minWidth: Self.width, minHeight: 44.0, alignment: .trailing)
             .contentShape(.rect)
         }
-        .buttonStyle(.borderless)
+        .buttonStyle(.plain)
         .accessibilityLabel(isExpanded ? "conversation_close" : "conversation_open \(count)")
     }
 }

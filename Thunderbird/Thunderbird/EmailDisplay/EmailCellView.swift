@@ -9,9 +9,12 @@ import SwiftUI
 /// A row in the email list: sender, date, subject and a short preview, with marks for unread, flagged and attachments.
 struct EmailCellView: View {
     let email: Email
+    /// Room to leave at the end of the lines below the first.
+    var inset: CGFloat = 0.0
 
     @ScaledMetric(relativeTo: .headline) private var dotSize: CGFloat = 10.0
 
+    @Environment(\.backgroundProminence) private var prominence: BackgroundProminence
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
 
     // Next to each other, or below each other when the text is very large
@@ -23,7 +26,7 @@ struct EmailCellView: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10.0) {
             Circle()
-                .fill(email.isUnread ? AnyShapeStyle(.tint) : AnyShapeStyle(.clear))
+                .fill(email.isUnread ? AnyShapeStyle.mark(on: prominence) : AnyShapeStyle(.clear))
                 .frame(width: dotSize, height: dotSize)
                 .accessibilityLabel("unread_label")
                 .accessibilityHidden(!email.isUnread)
@@ -63,11 +66,13 @@ struct EmailCellView: View {
                     }
                 }
                 .font(.footnote)
+                .padding(.trailing, inset)
                 if let preview: String = email.previewText {
                     Text(verbatim: preview)
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
+                        .padding(.trailing, inset)
                 }
             }
         }
@@ -79,6 +84,13 @@ struct EmailCellView: View {
             return Text("no_subject").foregroundStyle(.secondary)
         }
         return Text(verbatim: subject)
+    }
+}
+
+extension AnyShapeStyle {
+    /// The app's color, or that of the text on a selected row, which can have the app's color itself.
+    static func mark(on prominence: BackgroundProminence) -> Self {
+        prominence == .increased ? Self(.primary) : Self(.tint)
     }
 }
 

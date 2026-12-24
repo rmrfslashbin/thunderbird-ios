@@ -44,8 +44,8 @@ struct ReadEmailView: View {
                 let wasUnread: Bool = email.isUnread
                 email.body = try await account.body(of: email)
                 if let actions, let place, wasUnread || email.isUnread {
+                    actions.set(.seen, true, for: [email], in: place)  // First, because it leaves out emails that are read
                     email.set(.seen, true)
-                    actions.set(.seen, true, for: [email], in: place)
                 }
             }
             phase = .loaded
