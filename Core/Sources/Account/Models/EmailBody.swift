@@ -22,9 +22,16 @@ public struct EmailBody: CustomStringConvertible, Sendable {
     /// Every ``EmailAttachment`` decoded from `MIME.Body`, including both `ContentDisposition.attached` and `.inline`
     public let attachments: [EmailAttachment]
 
-    /// The attachments to list as files: all of them except the pictures that the HTML shows in place.
+    /// The attachments to list as files: all of them except the pictures that the HTML shows in place, and the
+    /// nameless copy of an event.
     public var files: [EmailAttachment] {
         attachments.filter { attachment in
+            // Invitations have the same event twice, once as a file
+            if attachment.isCalendar, attachment.filename?.isEmpty != false,
+                attachments.contains(where: { $0.isCalendar && $0.filename?.isEmpty == false && $0.data == attachment.data })
+            {
+                return false
+            }
             guard let _html else { return true }
             return !attachment.links.contains { _html.contains($0) }
         }

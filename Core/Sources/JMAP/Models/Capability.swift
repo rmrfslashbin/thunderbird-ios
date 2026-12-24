@@ -8,6 +8,7 @@ public struct Capability: Decodable, Sendable {
     /// Well-known capability identifiers (URNs) used in the Session `capabilities` map.
     public enum Key: String, CaseIterable, Codable, CustomStringConvertible, Identifiable, Sendable {
         case calendars = "urn:ietf:params:jmap:calendars"
+        case calendarsParse = "urn:ietf:params:jmap:calendars:parse"
         case contacts = "urn:ietf:params:jmap:contacts"
         case core = "urn:ietf:params:jmap:core"
         case mail = "urn:ietf:params:jmap:mail"

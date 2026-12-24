@@ -56,6 +56,8 @@ extension URLSession {
                 // Re-encode as `Decodable` data; now synthesized `Codable` conformance can be used for decoding models.
                 let data: Data = try JSONSerialization.data(withJSONObject: list)
                 return MethodGetResponse(name, data: data, notFound: notFound, state: object["state"] as? String, id: id)
+            case "parse":
+                return MethodParseResponse(parsed: object["parsed"] as? [String: Any] ?? [:], name: name, id: id)
             case "changes":
                 guard let oldState: String = object["oldState"] as? String, let newState: String = object["newState"] as? String else {
                     throw URLError(.cannotDecodeContentData)

@@ -75,6 +75,9 @@ struct ReadEmailView: View {
         VStack(alignment: .leading, spacing: 0.0) {
             EmailHeaderView(email: email)
             if case .loaded = phase, let body: EmailBody = email.body {
+                if let account, place?.mailbox.role != .junk, account.emailProtocol == .jmap, body.attachments.contains(where: \.isCalendar) {
+                    InvitationView(email: email, account: account)
+                }
                 AttachmentsView(attachments: body.files)
                 if let unsubscribe: Unsubscribe = body.unsubscribe, let account, let place, ![.junk, .drafts, .sent].contains(place.mailbox.role) {
                     UnsubscribeView(unsubscribe, email: email, account: account)
