@@ -136,6 +136,8 @@
 "mailbox_loading" = "Loading mail";
 "mailbox_failed" = "Can't Load Mail";
 "retry_button" = "Try Again";
+"search_loading" = "Searching";
+"search_prompt" = "Search";
 "no_subject" = "No subject";
 "unread_label" = "Unread";
 "flagged_label" = "Flagged";

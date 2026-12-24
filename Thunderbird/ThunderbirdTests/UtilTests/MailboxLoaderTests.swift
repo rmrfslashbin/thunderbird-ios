@@ -84,6 +84,90 @@ import Testing
         #expect(loader.refreshError == nil)
     }
 
+    private func page(_ range: ClosedRange<Int>, hasOlder: Bool = true) -> EmailPage {
+        EmailPage(emails: range.map { Email(subject: "\($0)", id: "\($0)") }, hasOlder: hasOlder)
+    }
+
+    //Expect: Add older emails once each, until there are no more.
+    @Test func loadOlder() async {
+        let loader = MailboxLoader()
+        await loader.load(inbox) { _ in page(1...3) }
+        #expect(loader.hasOlder)
+        await loader.loadOlder { last in
+            #expect(last.id == "3")
+            return page(3...5, hasOlder: false)
+        }
+        #expect(subjects(loader) == ["1", "2", "3", "4", "5"])
+        #expect(!loader.hasOlder)
+        await loader.loadOlder { _ in
+            Issue.record("Loaded more than there is")
+            return EmailPage()
+        }
+    }
+
+    //Expect: Keep the emails, and offer to try again.
+    @Test func loadOlder_keepsEmails_whenItFails() async {
+        let loader = MailboxLoader()
+        await loader.load(inbox) { _ in page(1...3) }
+        await loader.loadOlder { _ in throw Failure() }
+        #expect(subjects(loader) == ["1", "2", "3"])
+        #expect(loader.olderError is Failure)
+        #expect(loader.hasOlder)
+    }
+
+    //Expect: Read all emails in the list again, but no more than the limit, and keep those after it.
+    @Test func load_refreshesWholeList() async {
+        let loader = MailboxLoader()
+        await loader.load(inbox) { limit in
+            #expect(limit == Account.visibleLimit)
+            return page(1...150)
+        }
+        await loader.load(inbox) { limit in
+            #expect(limit == 150)
+            return page(1...150)
+        }
+        await loader.loadOlder { _ in page(151...300, hasOlder: false) }
+        await loader.load(inbox) { limit in
+            #expect(limit == Account.refreshLimit)
+            return page(2...201)
+        }
+        #expect(subjects(loader)?.count == 299)
+        #expect(!loader.hasOlder)
+    }
+
+    //Expect: Show results, then the mailbox again as it was, and drop results that come too late.
+    @Test func search() async {
+        let loader = MailboxLoader()
+        await loader.load(inbox) { _ in page(1...3) }
+        await loader.load(inbox, search: "a") { _ in page(2...2, hasOlder: false) }
+        #expect(subjects(loader) == ["2"])
+        await loader.load(inbox, search: "b") { _ in
+            await loader.load(inbox) { _ in throw CancellationError() }
+            return page(3...3)
+        }
+        #expect(subjects(loader) == ["1", "2", "3"])
+    }
+
+    //Expect: Not call the mailbox empty when there are older emails.
+    @Test func remove() async {
+        let loader = MailboxLoader()
+        await loader.load(inbox) { _ in page(1...2) }
+        loader.remove(["1", "2"])
+        #expect(subjects(loader) == [])
+        await loader.load(inbox) { _ in page(1...2, hasOlder: false) }
+        loader.remove(["1", "2"])
+        #expect(subjects(loader) == nil)
+    }
+
+    //Expect: Fail quietly when nobody asked.
+    @Test func load_isQuiet_whenAutomatic() async {
+        let loader = MailboxLoader()
+        await loader.load(inbox) { _ in page(1...2) }
+        await loader.load(inbox, isAutomatic: true) { _ in throw Failure() }
+        #expect(loader.refreshError == nil)
+        #expect(subjects(loader) == ["1", "2"])
+    }
+
     @Test(arguments: [
         (Email(from: [EmailAddress("ann@example.com", label: "Ann")]), "Ann"),
         (Email(from: [EmailAddress("ann@example.com")]), "ann@example.com"),
@@ -104,5 +188,11 @@ import Testing
     @Test(arguments: [("  One\r\n\ttwo  ", "One two"), (" \n ", nil), (nil, nil)] as [(String?, String?)])
     func previewText(_ preview: String?, _ expected: String?) {
         #expect(Email(preview: preview).previewText == expected)
+    }
+}
+
+extension MailboxLoader {
+    func load(_ selection: MailboxSelection, fetch: () async throws -> [Email]) async {
+        await load(selection) { _ in EmailPage(emails: try await fetch()) }
     }
 }

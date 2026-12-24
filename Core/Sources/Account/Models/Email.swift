@@ -422,3 +422,16 @@ private extension JMAP.Email {
         return flags
     }
 }
+
+/// Some of the emails in a mailbox.
+public struct EmailPage: Sendable {
+    /// The emails, newest first.
+    public var emails: [Email]
+    /// Whether the mailbox has emails that come after these.
+    public var hasOlder: Bool
+
+    public init(emails: [Email] = [], hasOlder: Bool = false) {
+        self.emails = emails
+        self.hasOlder = hasOlder
+    }
+}

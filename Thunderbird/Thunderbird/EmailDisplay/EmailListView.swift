@@ -20,6 +20,8 @@ struct EmailListView: View {
     }
 
     @Environment(\.compose) private var compose: @MainActor (OutgoingMessage) -> Void
+    @Environment(\.scenePhase) private var scenePhase: ScenePhase
+    @State private var search: String = ""
     @State private var openingDraft: Email.ID?
     @State private var draftError: Error?
     @State private var moving: Email?
@@ -31,10 +33,24 @@ struct EmailListView: View {
 
     private var loader: MailboxLoader { actions.loader }
 
-    private func refresh() async {
+    private var trimmedSearch: String { search.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    private func refresh(isAutomatic: Bool = false) async {
         guard let shown, let account else { return }
-        await loader.load(shown) {
-            try await account.emails(in: shown.mailbox)
+        let text: String = trimmedSearch
+        await loader.load(shown, search: text, isAutomatic: isAutomatic) { limit in
+            try await account.page(of: shown.mailbox, limit: limit, containing: text.isEmpty ? nil : text)
+        }
+    }
+
+    private func loadOlder() async {
+        guard let shown, let account else { return }
+        if case .emails(let emails) = loader.content, emails.isEmpty {
+            await refresh(isAutomatic: true)  // All of them were moved, so there is nothing to continue from
+        }
+        let text: String = trimmedSearch
+        await loader.loadOlder { last in
+            try await account.page(of: shown.mailbox, containing: text.isEmpty ? nil : text, after: last)
         }
     }
 
@@ -104,11 +120,15 @@ struct EmailListView: View {
     @ViewBuilder private var content: some View {
         switch loader.content {
         case .loading:
-            ProgressView("mailbox_loading")
+            ProgressView(trimmedSearch.isEmpty ? "mailbox_loading" : "search_loading")
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         case .empty:
             unavailable {
-                ContentUnavailableView("empty_mailbox", systemImage: "tray", description: Text("new_messages_will_appear"))
+                if trimmedSearch.isEmpty {
+                    ContentUnavailableView("empty_mailbox", systemImage: "tray", description: Text("new_messages_will_appear"))
+                } else {
+                    ContentUnavailableView.search(text: trimmedSearch)
+                }
             }
         case .failed(let error):
             unavailable {
@@ -126,15 +146,47 @@ struct EmailListView: View {
         case .emails(let all):
             let hidden: Set<Email.ID> = actions.hidden
             let emails: [Email] = all.filter { !hidden.contains($0.id) }
-            List(emails) { email in
-                row(email)
+            List {
+                ForEach(emails) { email in
+                    row(email)
+                }
+                if loader.hasOlder {
+                    older(after: emails.last?.id)
+                }
             }
             .listStyle(.plain)
             .overlay {
-                if emails.isEmpty {  // The last one was just moved
+                if emails.isEmpty, !loader.hasOlder {  // The last one was just moved
                     ContentUnavailableView("empty_mailbox", systemImage: "tray", description: Text("new_messages_will_appear"))
                 }
             }
+        }
+    }
+
+    // The end of the list, which loads more once it comes into view
+    @ViewBuilder private func older(after id: Email.ID?) -> some View {
+        if let error: Error = loader.olderError {
+            VStack(spacing: 8.0) {
+                Text(verbatim: error.message)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                Button("retry_button") {
+                    Task { await loadOlder() }
+                }
+                .buttonStyle(.bordered)
+            }
+            .frame(maxWidth: .infinity)
+            .listRowSeparator(.hidden)
+        } else {
+            ProgressView()
+                .accessibilityLabel("mailbox_loading")
+                .frame(maxWidth: .infinity, minHeight: 44.0)
+                .listRowSeparator(.hidden)
+                .id(id)
+                .task(id: id) {
+                    // Not part of this task, which is canceled when the list redraws the row
+                    Task { await loadOlder() }
+                }
         }
     }
 
@@ -144,6 +196,11 @@ struct EmailListView: View {
             content()
                 .containerRelativeFrame(.vertical)
         }
+    }
+
+    private struct Request: Equatable {
+        let shown: MailboxSelection?
+        let search: String
     }
 
     // MARK: View
@@ -156,8 +213,20 @@ struct EmailListView: View {
             #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
             #endif
-            .task(id: shown) {
+            .searchable(text: $search, prompt: "search_prompt")
+            .task(id: Request(shown: shown, search: trimmedSearch)) {
+                if !trimmedSearch.isEmpty {
+                    try? await Task.sleep(for: .milliseconds(500))  // Until typing pauses
+                    guard !Task.isCancelled else { return }
+                }
                 await refresh()
+            }
+            .onChange(of: shown) {
+                search = ""
+            }
+            .onChange(of: scenePhase) {
+                guard scenePhase == .active, let refreshed: Date = loader.refreshed, -refreshed.timeIntervalSinceNow > 30.0 else { return }
+                Task { await refresh(isAutomatic: true) }
             }
             .onChange(of: version) {
                 Task { await refresh() }

@@ -7,6 +7,7 @@ import Foundation
 /// Errors describing impossible or ineligible``Method`` operation, part of [JMAP core](https://jmap.io/spec/rfc8620/#section-3.6)
 public enum MethodError: String, CaseIterable, CustomStringConvertible, Decodable, Error, Identifiable {
     case accountNotFound, accountNotSupportedByMethod, accountReadOnly
+    case anchorNotFound
     case forbidden
     case invalidArguments, invalidResultReference
     case serverFail, serverPartialFail, serverUnavailable
@@ -18,6 +19,7 @@ public enum MethodError: String, CaseIterable, CustomStringConvertible, Decodabl
         case .accountNotFound: "Account not found"
         case .accountNotSupportedByMethod: "Account not supported by method"
         case .accountReadOnly: "Account read only"
+        case .anchorNotFound: "Anchor not found"
         case .forbidden: "Forbidden"
         case .invalidArguments: "Invalid arguments"
         case .invalidResultReference: "Invalid result reference"
