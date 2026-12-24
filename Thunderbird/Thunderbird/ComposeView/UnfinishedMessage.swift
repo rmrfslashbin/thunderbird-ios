@@ -40,6 +40,12 @@ actor UnfinishedMessage {
         try? FileManager.default.removeItem(at: url)
     }
 
+    /// Keeps a message that came back after it was sent or removed.
+    func reopen(_ message: OutgoingMessage) {
+        finished.remove(message.id)
+        save(message)
+    }
+
     func load() -> Saved? {
         guard let data: Data = try? Data(contentsOf: url) else { return nil }
         return try? JSONDecoder().decode(Saved.self, from: data)

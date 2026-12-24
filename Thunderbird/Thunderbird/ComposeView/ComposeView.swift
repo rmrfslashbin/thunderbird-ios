@@ -18,13 +18,15 @@ extension EnvironmentValues {
 struct ComposeView: View {
     /// - Parameters:
     ///   - message: The message to start with.
-    ///   - wasSending: Whether the app was closed while it was being sent, so it may have arrived.
+    ///   - isReturned: Whether it was written before, so it's never dropped without asking.
+    ///   - problem: Why it's back, such as an error when it was sent.
     ///   - didFinish: Called after the message was sent or saved.
-    init(_ message: OutgoingMessage, wasSending: Bool = false, didFinish: @escaping () -> Void = {}) {
+    init(_ message: OutgoingMessage, isReturned: Bool = false, problem: Error? = nil, didFinish: @escaping () -> Void = {}) {
         original = message
+        self.isReturned = isReturned
         self.didFinish = didFinish
         _message = State(initialValue: message)
-        _error = State(initialValue: wasSending ? SMTPError.deliveryUnknown : nil)
+        _error = State(initialValue: problem)
         _showsCopies = State(initialValue: !message.cc.isEmpty || !message.bcc.isEmpty)
     }
 
@@ -45,7 +47,10 @@ struct ComposeView: View {
     @State private var picksPhotos: Bool = false
     @State private var photos: [PhotosPickerItem] = []
     @ScaledMetric private var editorHeight: CGFloat = 240.0
+    @AppStorage(Outbox.delayKey) private var undoDelay: Int = Outbox.defaultDelay
+    @Environment(Outbox.self) private var outbox: Outbox?
     private let original: OutgoingMessage
+    private let isReturned: Bool
     private let didFinish: () -> Void
 
     enum Field: Hashable {
@@ -62,6 +67,8 @@ struct ComposeView: View {
         message.bcc += EmailAddress.list(typed[.bcc] ?? "")
         return message
     }
+
+    private var isUnchanged: Bool { !isReturned && current.isUnchanged(from: original) }
 
     private var hasRecipients: Bool { !(current.to + current.cc + current.bcc).isEmpty }
 
@@ -93,11 +100,20 @@ struct ComposeView: View {
     }
 
     private func send() {
-        perform("compose_sending") { account, message in
+        let delay: Int = undoDelay
+        perform("compose_sending") { [outbox] account, message in
+            try account.check(message)
+            let send: @Sendable () async throws -> Error? = {
+                let error: Error? = try await account.send(message)
+                await MailCache.shared.addRecipients(message.to + message.cc + message.bcc, in: account.id)
+                return error
+            }
+            if delay > 0, let outbox {
+                await outbox.send(message, after: .seconds(delay), send)
+                return nil
+            }
             await UnfinishedMessage.shared.save(message, isSending: true)
-            let error: Error? = try await account.send(message)
-            await MailCache.shared.addRecipients(message.to + message.cc + message.bcc, in: account.id)
-            return error
+            return try await send()
         }
     }
 
@@ -109,7 +125,7 @@ struct ComposeView: View {
     }
 
     private func cancel() {
-        if current.isUnchanged(from: original) {
+        if isUnchanged {
             Task { await finish() }
         } else {
             focus = nil
@@ -332,7 +348,7 @@ struct ComposeView: View {
                 }
             }
         }
-        .interactiveDismissDisabled(activity != nil || !current.isUnchanged(from: original))
+        .interactiveDismissDisabled(activity != nil || !isUnchanged)
         .photosPicker(isPresented: $picksPhotos, selection: $photos, matching: .images)
         .fileImporter(isPresented: $picksFiles, allowedContentTypes: [.item], allowsMultipleSelection: true, onCompletion: attach)
         .alert(

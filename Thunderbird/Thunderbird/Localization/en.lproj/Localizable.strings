@@ -123,6 +123,11 @@
 "trash_button" = "Move to Trash";
 "undo_archived" = "Archived";
 "undo_button" = "Undo";
+"undo_send_failed" = "Your Message Wasn't Sent";
+"undo_send_footer" = "How long you can take back a message after you tap Send. It's sent right away if you leave the app.";
+"undo_send_off" = "Off";
+"undo_send_sending" = "Sending…";
+"undo_send_setting" = "Undo Send";
 "undo_count %@ %lld" = "%1$@ (%2$lld)";
 "undo_junk" = "Marked as Junk";
 "undo_moved %@" = "Moved to %@";

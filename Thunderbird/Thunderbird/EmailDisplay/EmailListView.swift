@@ -444,7 +444,10 @@ struct EmailListView: View {
                 }
             }
             .safeAreaInset(edge: .bottom) {
-                UndoBar(actions: actions)
+                VStack(spacing: 0.0) {
+                    SendingBar()
+                    UndoBar(actions: actions)
+                }
             }
             .animation(.default, value: actions.pending?.id)
             .sheet(item: $moving) { chosen in
