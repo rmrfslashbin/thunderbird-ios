@@ -51,7 +51,9 @@ public struct OutgoingMessage: Codable, Equatable, Identifiable, Sendable {
     public var cc: [EmailAddress] = []
     public var bcc: [EmailAddress] = []
     public var subject: String = ""
-    public var text: String = ""
+    /// The text without its formatting. Set ``runs`` to change both.
+    public private(set) var text: String = ""
+    private var formatting: [TextRun]?
     public var files: [File] = []
     /// The saved draft that this message continues. It's replaced when the message is saved, and removed when it's sent.
     public private(set) var draft: EmailReference?
@@ -59,6 +61,24 @@ public struct OutgoingMessage: Codable, Equatable, Identifiable, Sendable {
     public private(set) var answered: EmailReference?
     var inReplyTo: [String] = []
     var references: [String] = []
+
+    /// The text with its formatting.
+    public var runs: [TextRun] {
+        get { formatting ?? (text.isEmpty ? [] : [TextRun(text)]) }
+        set {
+            text = newValue.map(\.text).joined()
+            formatting = newValue.contains(where: \.isFormatted) ? newValue.merged : nil
+        }
+    }
+
+    /// The text of a message without formatting.
+    public var plainText: String {
+        get { text }
+        set {
+            guard newValue != text else { return }
+            runs = [TextRun(newValue)]
+        }
+    }
 
     /// A new message.
     public init(from account: Account) {
@@ -81,8 +101,11 @@ public struct OutgoingMessage: Codable, Equatable, Identifiable, Sendable {
         files = email.body?.attachments.map { File($0) } ?? []
         inReplyTo = email.inReplyTo
         references = email.references.isEmpty ? email.inReplyTo : email.references
-        // Text is all that can be edited here, so a draft that another app formatted is kept next to the new one
-        draft = email.body?.html(.none) == nil ? EmailReference(email, in: account) : nil
+        let html: String? = email.body?.html(.none)
+        let written: [TextRun]? = html.flatMap { [TextRun](html: $0, text: text) }
+        if let written { runs = written }
+        // A draft that another app formatted can lose something here, so it's kept next to the new one
+        draft = html == nil || written != nil ? EmailReference(email, in: account) : nil
     }
 
     /// Answers an email.
@@ -137,12 +160,12 @@ public struct OutgoingMessage: Codable, Equatable, Identifiable, Sendable {
 
     /// Whether nothing would be lost by discarding the message.
     public func isUnchanged(from original: Self) -> Bool {
-        to == original.to && cc == original.cc && bcc == original.bcc && subject == original.subject && text == original.text && files == original.files
+        to == original.to && cc == original.cc && bcc == original.bcc && subject == original.subject && runs == original.runs && files == original.files
     }
 
     /// The email as it is sent.
     func email(from sender: EmailAddress) throws -> SMTP.Email {
-        let text: MIME.Part = MIME.Part(text: text)
+        let text: MIME.Part = try formatting.map { try MIME.Part(text: text, html: $0.html) } ?? MIME.Part(text: text)
         let part: MIME.Part = files.isEmpty ? text : try MIME.Part(parts: [text] + files.map(\.part))
         return SMTP.Email(
             sender: sender, recipients: to, copied: cc, blindCopied: bcc, subject: subject, inReplyTo: inReplyTo, references: references,

@@ -21,7 +21,7 @@ struct ComposeTests {
         let url: URL = .temporaryDirectory.appending(path: "\(UUID()).json")
         let store: UnfinishedMessage = UnfinishedMessage(url)
         var message: OutgoingMessage = OutgoingMessage(from: Account("me@example.com"))
-        message.text = "Hi"
+        message.plainText = "Hi"
         #expect(await store.load() == nil)
         await store.save(message, isSending: true)
         #expect(await store.load()?.message == message)

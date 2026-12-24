@@ -36,6 +36,13 @@
 "archive_folders_monthly" = "Monthly Folders";
 "archive_folders_single" = "One Folder";
 "archive_folders_yearly" = "Yearly Folders";
+"format_bold" = "Bold";
+"format_italic" = "Italic";
+"format_link" = "Link";
+"format_link_add" = "Add";
+"format_link_address" = "Web or Email Address";
+"format_strikethrough" = "Strikethrough";
+"format_underline" = "Underline";
 "identities_footer" = "Choose any of these as the sender when you write. Replies come from the address the message was sent to.";
 "identities_header" = "Send From";
 "identity_add" = "Add Address";
