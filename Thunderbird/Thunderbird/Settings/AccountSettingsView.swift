@@ -65,8 +65,11 @@ struct AccountSettingsView: View {
         #endif
         .sheet(isPresented: $editsServers) { AccountView(account) }
         .sheet(isPresented: $isAdding) {
-            IdentityView(EmailAddress("", label: account?.sender?.label)) { identity, isDefault in
-                change { $0.set(identity, replacing: nil, isDefault: isDefault) }
+            IdentityView(EmailAddress("", label: account?.sender?.label)) { identity, isDefault, signature in
+                change {
+                    $0.set(identity, replacing: nil, isDefault: isDefault)
+                    $0.setSignature(signature, for: identity.value)
+                }
             }
         }
         .alert("account_remove_title", isPresented: $isRemoving, presenting: account) { account in
@@ -89,8 +92,15 @@ struct AccountSettingsView: View {
     private func addresses(_ account: Account) -> some View {
         Section {
             ForEach(account.identities) { identity in
-                IdentityRow(identity: identity, isDefault: account.identities.count > 1 && identity.value == account.sender?.value) { identity, isDefault in
-                    change { $0.set(identity.0, replacing: identity.1, isDefault: isDefault) }
+                IdentityRow(
+                    identity: identity, isDefault: account.identities.count > 1 && identity.value == account.sender?.value,
+                    signature: account.signature(for: identity.value)
+                ) { changed, isDefault, signature in
+                    change {
+                        $0.set(changed, replacing: identity.value, isDefault: isDefault)
+                        $0.setSignature("", for: identity.value)  // The address may be another one now
+                        $0.setSignature(signature, for: changed.value)
+                    }
                 }
                 .deleteDisabled(identity.value == account.emailAddress?.value)  // The one that signs in
             }
@@ -126,8 +136,9 @@ struct AccountSettingsView: View {
 private struct IdentityRow: View {
     let identity: EmailAddress
     let isDefault: Bool
-    /// Called with the changed address, what it was before, and whether it's the default.
-    let save: ((EmailAddress, String), Bool) -> Void
+    let signature: String
+    /// Called with the changed address, whether it's the default, and its signature.
+    let save: (EmailAddress, Bool, String) -> Void
 
     @State private var isEditing: Bool = false
 
@@ -155,31 +166,31 @@ private struct IdentityRow: View {
             }
         }
         .sheet(isPresented: $isEditing) {
-            IdentityView(identity, isDefault: isDefault) { changed, isDefault in
-                save((changed, identity.value), isDefault)
-            }
+            IdentityView(identity, isDefault: isDefault, signature: signature, save: save)
         }
     }
 }
 
 /// Edits one address to send from.
 private struct IdentityView: View {
-    init(_ identity: EmailAddress, isDefault: Bool = false, save: @escaping (EmailAddress, Bool) -> Void) {
+    init(_ identity: EmailAddress, isDefault: Bool = false, signature: String = "", save: @escaping (EmailAddress, Bool, String) -> Void) {
         original = identity
         wasDefault = isDefault
         self.save = save
         _address = State(initialValue: identity.value)
         _name = State(initialValue: identity.label ?? "")
         _isDefault = State(initialValue: isDefault)
+        _signature = State(initialValue: signature)
     }
 
     @Environment(\.dismiss) private var dismiss: DismissAction
     @State private var address: String
     @State private var name: String
     @State private var isDefault: Bool
+    @State private var signature: String
     private let original: EmailAddress
     private let wasDefault: Bool
-    private let save: (EmailAddress, Bool) -> Void
+    private let save: (EmailAddress, Bool, String) -> Void
 
     private var identity: EmailAddress { EmailAddress(address.trimmingCharacters(in: .whitespaces), label: name) }
 
@@ -192,6 +203,15 @@ private struct IdentityView: View {
                         .textContentType(.name)
                     TextField("account_server_settings_email_value_label", text: $address)
                         .emailAddressInput()
+                }
+                Section {
+                    TextEditor(text: $signature)
+                        .frame(minHeight: 88.0)
+                        .accessibilityLabel("identity_signature")
+                } header: {
+                    Text("identity_signature")
+                } footer: {
+                    Text("identity_signature_footer")
                 }
                 Section {
                     Toggle("identity_use_default", isOn: $isDefault)
@@ -210,7 +230,7 @@ private struct IdentityView: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("done_button") {
-                        save(identity, isDefault)
+                        save(identity, isDefault, signature)
                         dismiss()
                     }
                     .disabled(!identity.value.isEmailAddress)

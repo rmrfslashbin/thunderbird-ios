@@ -26,6 +26,8 @@ public struct Account: Codable, Equatable, Hashable, Identifiable, Sendable {
     public var archiveFolders: ArchiveFolders?
     /// Which of the ``identities`` new messages come from; `nil` for the first.
     var defaultIdentity: String?
+    /// The text to end messages with, by address in lowercase.
+    private var signatures: [String: String]?
 
     /// The incoming server used by the account, preferring JMAP and falling back to IMAP.
     public var incomingServer: Server? { server(.jmap) ?? server(.imap) ?? nil }
@@ -58,6 +60,16 @@ public struct Account: Codable, Equatable, Hashable, Identifiable, Sendable {
         if isDefault {
             defaultIdentity = identity.value
         }
+    }
+
+    /// The text to end messages with that come from an address; empty for none.
+    public func signature(for address: String) -> String { signatures?[address.lowercased()] ?? "" }
+
+    public mutating func setSignature(_ signature: String, for address: String) {
+        let signature: String = signature.trimmingCharacters(in: .whitespacesAndNewlines)
+        var signatures: [String: String] = signatures ?? [:]
+        signatures[address.lowercased()] = signature.isEmpty ? nil : signature
+        self.signatures = signatures.isEmpty ? nil : signatures
     }
 
     /// The date when the authentication credentials were last changed.

@@ -67,6 +67,38 @@ public actor MailCache {
         prune(bodies(accountID))
     }
 
+    /// The people who an account writes to, and who write to it, with the most important ones first.
+    ///
+    /// They come from the emails that were last listed, and from ``addRecipients(_:in:)``.
+    public func correspondents(of account: Account) -> [EmailAddress] {
+        let own: Set<String> = Set(account.identities.map { $0.value.lowercased() })
+        var tally: Tally = Tally()
+        let recipients: [StoredAddress] = read(recipients(account.id)) ?? []
+        tally.add(recipients, 20)
+        let files: [URL] = (try? FileManager.default.contentsOfDirectory(at: folder(account.id), includingPropertiesForKeys: nil)) ?? []
+        for file in files where file.lastPathComponent.hasPrefix("list-") {
+            guard let page: StoredPage = read(file) else { continue }
+            for email in page.emails {
+                if email.from.contains(where: { own.contains($0.value.lowercased()) }) {
+                    tally.add(email.to + email.cc + email.bcc, 10)
+                } else {
+                    tally.add(email.from.filter { !$0.value.isAutomated }, 1)
+                }
+            }
+        }
+        return tally.ranked
+    }
+
+    /// Remembers who a message was sent to.
+    public func addRecipients(_ addresses: [EmailAddress], in accountID: UUID) {
+        let new: Set<String> = Set(addresses.map { $0.value.lowercased() })
+        let known: [StoredAddress] = read(recipients(accountID)) ?? []
+        let all: [StoredAddress] = addresses.map { StoredAddress($0) } + known.filter { !new.contains($0.value.lowercased()) }
+        write(Array(all.prefix(500)), to: recipients(accountID), accountID)
+    }
+
+    private func recipients(_ accountID: UUID) -> URL { folder(accountID).appending(path: "recipients.json") }
+
     /// Removes everything that was kept for an account.
     public func remove(_ accountID: UUID) {
         removed.insert(accountID)
@@ -121,7 +153,30 @@ public actor MailCache {
     }
 }
 
+/// Counts how often people occur.
+private struct Tally {
+    private var found: [String: (address: EmailAddress, score: Int)] = [:]
+
+    var ranked: [EmailAddress] {
+        found.values.sorted { ($1.score, $0.address.value) < ($0.score, $1.address.value) }.map(\.address)
+    }
+
+    mutating func add(_ addresses: [StoredAddress], _ score: Int) {
+        for address in addresses where address.value.contains("@") {
+            let key: String = address.value.lowercased()
+            let known: (address: EmailAddress, score: Int)? = found[key]
+            // Prefer the one with a name
+            found[key] = (known?.address.label?.isEmpty == false ? known?.address ?? address.address : address.address, (known?.score ?? 0) + score)
+        }
+    }
+}
+
 private extension String {
+    var isAutomated: Bool {
+        let name: String = lowercased().components(separatedBy: "@")[0].filter(\.isLetter)
+        return ["noreply", "donotreply", "mailerdaemon", "bounce"].contains { name.contains($0) }
+    }
+
     // Ids and names can hold characters that file names can't
     var hashed: String { SHA256.hash(data: Data(utf8)).map { String(format: "%02x", $0) }.joined() }
 }

@@ -101,4 +101,20 @@ struct MailCacheTests {
         #expect(await cache.mailboxes(in: accountID).isEmpty)
         #expect(!FileManager.default.fileExists(atPath: url.appending(path: accountID.uuidString).path()))
     }
+
+    //Expect: Put the people one writes to first, and leave out machines.
+    @Test func correspondents() async {
+        let account: Account = Account(identities: ["me@example.com"])
+        let cache: MailCache = MailCache(.temporaryDirectory.appending(path: "\(UUID())", directoryHint: .isDirectory))
+        let inbox: [Email] = [
+            Email(from: [EmailAddress("news@example.com")]), Email(from: [EmailAddress("news@example.com")]), Email(from: [EmailAddress("no-reply@example.com")]),
+            Email(from: [EmailAddress("Bob@example.com", label: "Bob")])
+        ]
+        await cache.save(EmailPage(emails: inbox), of: Mailbox("INBOX", role: .inbox), in: account.id)
+        await cache.save(EmailPage(emails: [Email(from: [EmailAddress("ME@example.com")], to: [EmailAddress("bob@example.com")])]), of: Mailbox("Sent", role: .sent), in: account.id)
+        #expect(await cache.correspondents(of: account).map(\.value) == ["Bob@example.com", "news@example.com"])
+        await cache.addRecipients(["cat@example.com"], in: account.id)
+        await cache.addRecipients(["dan@example.com", "CAT@example.com"], in: account.id)
+        #expect(Set(await cache.correspondents(of: account).prefix(2).map(\.value)) == ["CAT@example.com", "dan@example.com"])
+    }
 }
