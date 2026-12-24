@@ -16,12 +16,16 @@ extension Mailbox {
 }
 
 extension MailboxName: @retroactive CustomStringConvertible, @retroactive ExpressibleByStringLiteral {
+    /// Encodes a name as it's shown to people, such as "Café", in the way that servers expect: `Caf&AOk-`.
+    ///
+    /// - Important: A name that a server sent in another encoding, against
+    ///   [RFC 3501](https://www.rfc-editor.org/rfc/rfc3501#section-5.1.3), can't be given back to it this way.
     public init(_ string: String) {
-        self.init(ByteBuffer(string: string))
+        self = (try? MailboxPath.makeRootMailbox(displayName: string).name) ?? Self(ByteBuffer(string: string))
     }
 
     // MARK: CustomStringConvertible
-    public var description: String { String(data: Data(bytes), encoding: .utf8) ?? "" }
+    public var description: String { (try? MailboxPath(name: self))?.displayStringComponents().first ?? "" }
 
     // MARK: ExpressibleByStringLiteral
     public init(stringLiteral value: String) {

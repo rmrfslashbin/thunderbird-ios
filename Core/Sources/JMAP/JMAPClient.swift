@@ -237,6 +237,19 @@ public class JMAPClient {
             ])
     }
 
+    /// Renames a mailbox and puts it into another one, or at the top if there is none.
+    public func move(mailbox id: String, to parentID: String?, name: String) async throws {
+        let change: [String: Any] = ["name": name, "parentId": parentID ?? NSNull()]
+        _ = try await set([Mailbox.SetMethod(try await accountID, actions: [.update([id: change])])])
+    }
+
+    /// Destroys a mailbox.
+    ///
+    /// - Parameter withEmails: Whether to also remove the emails in it. Otherwise the server refuses if there are any.
+    public func destroy(mailbox id: String, withEmails: Bool) async throws {
+        _ = try await set([Mailbox.SetMethod(try await accountID, actions: [.destroy([id])], removesEmails: withEmails)])
+    }
+
     /// Destroy an existing mailbox.
     @discardableResult public func destroy(mailbox: Mailbox) async throws -> MethodSetResponse? {
         let accountID: String = try await accountID

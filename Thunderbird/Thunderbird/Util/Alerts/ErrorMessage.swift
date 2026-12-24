@@ -17,8 +17,18 @@ extension Error {
         #if os(iOS)
         case let error as NotificationSignIn.Failure where error == .closedBySystem: String(localized: "error_sign_in_closed")
         #endif
+        case let error as FolderError: error.text
         case let error as TokenError: error.isTemporary ? String(localized: "error_offline") : String(localized: "error_sign_in_again")
         default: String(localized: "error_other \(localizedDescription)")
+        }
+    }
+}
+
+private extension FolderError {
+    var text: String {
+        switch self {
+        case .exists(let name): String(localized: "error_folder_exists \(name)")
+        case .separator(let character): String(localized: "error_folder_separator \(String(character))")
         }
     }
 }

@@ -47,6 +47,9 @@ extension Mailbox {
         return String(last)
     }
 
+    /// The folder's own name, as people see it.
+    public var ownName: String { lastName }
+
     /// Whether emails in it are archived already: it's the archive, or a folder in it for a year or a month.
     public var isArchive: Bool {
         if role == .archive { return true }

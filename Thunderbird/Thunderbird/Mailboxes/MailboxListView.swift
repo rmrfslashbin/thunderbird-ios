@@ -19,6 +19,8 @@ struct MailboxListView: View {
 
     @Environment(UnifiedMailboxManager.self) private var mailboxManager: UnifiedMailboxManager
     @State private var showsSettings: Bool = false
+    @State private var editing: FolderEditor.Subject?
+    @State private var deleting: FolderDeletion?
     private let shown: MailboxSelection?
     private let allInboxes: MailboxSelection
     private let select: (MailboxSelection) -> Void
@@ -43,6 +45,13 @@ struct MailboxListView: View {
         .listStyle(.sidebar)
         .navigationTitle("mailboxes_header")
         .toolbar {
+            if mailboxManager.mailboxManagers.contains(where: { !$0.mailboxes.isEmpty }) {
+                ToolbarItem {
+                    Button("folder_new", systemImage: "folder.badge.plus") {
+                        editing = FolderEditor.Subject(accountID: shown?.accountID)
+                    }
+                }
+            }
             ToolbarItem(placement: .primaryAction) {
                 Button("settings_header", systemImage: "gearshape") {
                     showsSettings = true
@@ -52,6 +61,8 @@ struct MailboxListView: View {
         .sheet(isPresented: $showsSettings) {
             GeneralSettingsView()
         }
+        .sheet(item: $editing) { FolderEditor($0) }
+        .deletesFolder($deleting)
         .refreshable {
             await mailboxManager.refreshMailboxes()
         }
@@ -80,6 +91,27 @@ struct MailboxListView: View {
             MailboxRowView(row: row, select: selection.map { selection in { select(selection) } })
                 .listRowBackground(isShown ? Color.accentColor.opacity(0.15) : nil)
                 .accessibilityAddTraits(isShown ? .isSelected : [])
+                .contextMenu {
+                    if let mailbox: Mailbox = row.folder.mailbox { menu(mailbox, manager) }
+                }
+        }
+    }
+
+    @ViewBuilder private func menu(_ mailbox: Mailbox, _ manager: MailboxManager) -> some View {
+        if mailbox.rights.mayCreateChild {
+            Button("folder_new_inside", systemImage: "folder.badge.plus") {
+                editing = FolderEditor.Subject(accountID: manager.account.id, parent: mailbox)
+            }
+        }
+        if mailbox.role == nil, mailbox.rights.mayRename {
+            Button("folder_edit", systemImage: "pencil") {
+                editing = FolderEditor.Subject(accountID: manager.account.id, folder: mailbox)
+            }
+        }
+        if mailbox.role == nil, mailbox.rights.mayDelete {
+            Button("folder_delete", systemImage: "trash", role: .destructive) {
+                deleting = FolderDeletion(folder: mailbox, manager: manager)
+            }
         }
     }
 }
@@ -169,6 +201,15 @@ final class FolderExpansion {
 
     func isExpanded(_ folder: String) -> Bool { expanded.contains(folder) }
 
+    /// Shows what is in a mailbox.
+    func open(_ mailbox: Mailbox, in manager: MailboxManager) {
+        func path(_ folders: [Folder]) -> String? {
+            folders.lazy.compactMap { $0.id == mailbox.id ? $0.path ?? $0.id : path($0.subfolders) }.first
+        }
+        guard let path: String = path(manager.folderManager.folders), !isExpanded("\(manager.account.id)/\(path)") else { return }
+        toggle("\(manager.account.id)/\(path)")
+    }
+
     func toggle(_ folder: String) {
         expanded.formSymmetricDifference([folder])
         defaults.set(expanded.sorted(), forKey: Self.key)
@@ -210,17 +251,21 @@ struct MailboxRow: Identifiable {
 
     /// Folders as rows, with the standard mailboxes first and the rest by name. Subfolders follow a folder that is open.
     @MainActor static func rows(_ folders: [Folder], in accountID: UUID, depth: Int = 0, expansion: FolderExpansion = .shared) -> [Self] {
-        folders
-            .sorted { a, b in
-                let (first, second): (Int, Int) = (order(a), order(b))
-                return first == second ? (a.name ?? "").localizedStandardCompare(b.name ?? "") == .orderedAscending : first < second
-            }
+        sorted(folders)
             .flatMap { folder in
                 let key: String = "\(accountID)/\(folder.path ?? folder.id)"
                 let isExpanded: Bool? = folder.subfolders.isEmpty ? nil : expansion.isExpanded(key)
                 let row: Self = Self(folder: folder, depth: depth, key: key, isExpanded: isExpanded)
                 return [row] + (isExpanded == true ? rows(folder.subfolders, in: accountID, depth: depth + 1, expansion: expansion) : [])
             }
+    }
+
+    /// Puts the standard mailboxes first and the rest by name.
+    static func sorted(_ folders: [Folder]) -> [Folder] {
+        folders.sorted { a, b in
+            let (first, second): (Int, Int) = (order(a), order(b))
+            return first == second ? (a.name ?? "").localizedStandardCompare(b.name ?? "") == .orderedAscending : first < second
+        }
     }
 
     private static func order(_ folder: Folder) -> Int {

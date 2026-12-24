@@ -83,6 +83,15 @@ struct MailView: View {
     }
     #endif
 
+    // The chosen mailbox can be renamed, moved or deleted, here or in another app
+    private func followShown() {
+        guard let selection, selection.mailbox.role != .inbox, let account: Account = accountManager.account(for: selection.accountID),
+            let mailboxes: [Mailbox] = mailboxManager.mailboxManager(for: account)?.mailboxes, !mailboxes.isEmpty,
+            !mailboxes.contains(where: { MailboxSelection(accountID: account.id, mailbox: $0).isSame(as: selection) })
+        else { return }
+        self.selection = mailboxes.first { $0.id == selection.mailbox.id }.map { MailboxSelection(accountID: account.id, mailbox: $0) }
+    }
+
     // When any of these changes, there may be other mailboxes or numbers of unread emails
     private struct Counted: Equatable {
         let accounts: [Account]
@@ -154,6 +163,7 @@ struct MailView: View {
             }
             await mailboxManager.refreshMailboxes()
         }
+        .onChange(of: mailboxManager.mailboxManagers.flatMap(\.mailboxes)) { followShown() }
         .error($actions.error)
         .sheet(item: $writing) {
             Task { await showReturned() }
