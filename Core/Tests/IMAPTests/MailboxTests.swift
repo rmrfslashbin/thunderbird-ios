@@ -17,6 +17,12 @@ struct MailboxNameTests {
         #expect(Mailbox.Name("Deleted Items").description == "Deleted Items")
         #expect(Mailbox.Name("Sent").description == "Sent")
     }
+
+    //Expect: Show the name that a person gave, and send it as servers expect.
+    @Test(arguments: [("Café", "Caf&AOk-"), ("Work/日本", "Work/&ZeVnLA-"), ("Q&A", "Q&-A"), ("🎄", "&2DzfhA-"), ("Plain", "Plain")]) func encoding(_ name: String, _ encoded: String) {
+        #expect(Mailbox.Name(name).bytes == Array(encoded.utf8))
+        #expect(Mailbox.Name(Array(encoded.utf8)).description == name)
+    }
 }
 
 struct MailboxPathTests {

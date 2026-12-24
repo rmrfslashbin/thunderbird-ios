@@ -249,19 +249,22 @@ extension Mailbox {
     /// JMAP `Mailbox/set` method constructor.
     struct SetMethod: Method {
         let actions: [MethodAction]
+        let removesEmails: Bool
 
         /// Creates a `Mailbox/set` method.
         /// - Parameters:
         ///   - accountID: The account identifier. Must be non-empty.
         ///   - actions: The create, update, and destroy operations to apply.
+        ///   - removesEmails: Whether destroying a mailbox also removes the emails in it.
         ///   - id: Optional call identifier (defaults to a new UUID).
         /// - Throws: ``MethodError/accountNotFound`` when `accountID` is empty.
-        init(_ accountID: String, actions: [MethodAction], id: UUID = UUID()) throws {
+        init(_ accountID: String, actions: [MethodAction], removesEmails: Bool = false, id: UUID = UUID()) throws {
             guard !accountID.isEmpty else {
                 throw MethodError.accountNotFound
             }
             self.accountID = accountID
             self.actions = actions
+            self.removesEmails = removesEmails
             self.id = id
         }
 
@@ -274,6 +277,7 @@ extension Mailbox {
             var object: [String: Any] = [
                 "accountId": accountID
             ]
+            if removesEmails { object["onDestroyRemoveEmails"] = true }
             for action in actions {
                 switch action {
                 case .create(let mailbox), .update(let mailbox):

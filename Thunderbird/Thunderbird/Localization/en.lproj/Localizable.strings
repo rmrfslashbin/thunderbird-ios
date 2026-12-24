@@ -219,6 +219,21 @@
 
 //Mailboxes
 "all_inboxes" = "All Inboxes";
+"folder_new" = "New Folder";
+"save_button" = "Save";
+"folder_new_inside" = "New Folder Inside";
+"folder_edit" = "Rename or Move";
+"folder_name" = "Name";
+"folder_location" = "Location";
+"folder_top" = "%@ (Top Level)";
+"folder_delete" = "Delete Folder";
+"folder_delete_title %@" = "Delete “%@”?";
+"folder_delete_trash" = "The folder moves to the trash with everything in it.";
+"folder_delete_permanent" = "The folder and everything in it are deleted for good. You can't undo this.";
+"folder_delete_label" = "The label is removed. Its messages stay in All Mail.";
+"folder_failed" = "The Folder Wasn't Changed";
+"error_folder_exists %@" = "There is already a folder named “%@” here.";
+"error_folder_separator %@" = "A folder's name can't contain “%@” on this mail server.";
 "mailboxes_header" = "Mailboxes";
 "mailboxes_loading" = "Loading mailboxes";
 "mailboxes_failed" = "Can't Load Mailboxes";

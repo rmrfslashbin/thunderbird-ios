@@ -248,7 +248,7 @@ extension Account {
     }
 }
 
-private extension Server {
+extension Server {
     /// Whether the provider puts what is sent in the Sent mailbox by itself. A second copy would show up twice.
     var keepsCopies: Bool { ["gmail.com", "googlemail.com"].contains { hostname.lowercased().hasSuffix($0) } }
 }
