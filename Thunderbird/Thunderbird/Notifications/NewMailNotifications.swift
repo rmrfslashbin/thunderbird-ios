@@ -84,7 +84,7 @@ final class NewMailNotifications {
         guard !isOn else { return }  // Turned on again meanwhile
         UserDefaults.standard.removeObject(forKey: Self.registrationKey)
         deviceToken.reset()
-        NotificationSignIn.shared.signOut()
+        if !RelatedSearchSetting.shared.isOn { NotificationSignIn.shared.signOut() }
     }
 
     /// Follows up at each launch, because iOS may give the device another token. Once a day also keeps the sign-in alive.

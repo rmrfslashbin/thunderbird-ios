@@ -40,6 +40,7 @@ struct GeneralSettingsView: View {
                 }
                 #if os(iOS)
                 NewMailNotificationsSection()
+                RelatedSearchSection()
                 #endif
                 UnreadBadgeSection()
                 UndoSendSection()

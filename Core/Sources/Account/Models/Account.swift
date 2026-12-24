@@ -617,6 +617,12 @@ extension Account {
         }
     }
 
+    /// The emails that have these ids on the account's server, without their bodies. Others are left out.
+    public func emails(serverIDs ids: [String]) async throws -> [Email] {
+        guard emailProtocol == .jmap, !ids.isEmpty else { return [] }
+        return try await withJMAP { try await $0.emails(ids).map { Email($0) } }
+    }
+
     /// Whether a link is about this account.
     public func matches(_ link: MailLink) async throws -> Bool {
         guard emailProtocol == .jmap else { return false }
