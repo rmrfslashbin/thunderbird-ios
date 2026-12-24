@@ -73,4 +73,32 @@ import WebKit
         #expect(try await view.evaluateJavaScript("performance.getEntriesByType('resource').filter(e => e.transferSize > 0).length") as? Int == 0)
         #expect(view.url?.absoluteString == "about:blank")
     }
+
+    //Expect: Shrink an email that is too wide until it fits, and leave others at their normal size.
+    @Test(
+        arguments: [
+            ("<table width=800><tr><td>Wide</td></tr></table>", 400.0, 832.0),
+            ("<!DOCTYPE html><meta name=viewport content='width=device-width, initial-scale=1'><div style='width:800px'>Wide</div>", 400.0, 832.0),
+            ("<meta name=viewport content='width=900'><p>Narrow</p>", 400.0, 400.0),
+            ("<style>div{width:800px} @media (max-width:600px){div{width:100%}}</style><div>Adapts</div>", 400.0, 400.0),
+            ("<table width=800><tr><td>Fits</td></tr></table>", 1000.0, 1000.0)
+        ]) func webView_fitsWidth(_ html: String, _ screen: Double, _ expected: Double) async throws
+    {
+        let coordinator = MessageWebView<EmptyView>.Coordinator()
+        let view: WKWebView = MessageWebView<EmptyView>.Coordinator.webView()
+        view.frame = CGRect(x: 0.0, y: 0.0, width: screen, height: 800.0)
+        coordinator.load(try #require(MessageDocument(EmailBody(html: html))), in: view)
+        func width(_ expected: Double) async throws -> Double? {
+            var width: Double?
+            for _ in 0..<60 where width != expected {
+                try await Task.sleep(for: .milliseconds(50))
+                width = try? await view.evaluateJavaScript("document.readyState == 'complete' ? document.documentElement.clientWidth : null") as? Double
+            }
+            return width
+        }
+        #expect(try await width(expected) == expected)
+        // Turned sideways, there's room for all of them
+        view.frame.size.width = 1000.0
+        #expect(try await width(1000.0) == 1000.0)
+    }
 }

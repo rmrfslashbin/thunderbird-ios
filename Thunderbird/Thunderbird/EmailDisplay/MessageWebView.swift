@@ -24,7 +24,35 @@ struct MessageWebView<Header: View> {
             let configuration: WKWebViewConfiguration = WKWebViewConfiguration()
             configuration.defaultWebpagePreferences.allowsContentJavaScript = false
             configuration.websiteDataStore = .nonPersistent()
+            configuration.userContentController.addUserScript(
+                WKUserScript(source: fitWidth, injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient))
             return WKWebView(frame: .zero, configuration: configuration)
+        }
+
+        // Shrinks an email that is wider than the screen until it fits. Many have a fixed width, made for a computer.
+        // This is the app's own script, apart from the email's, which stay off.
+        private static var fitWidth: String {
+            """
+            (() => {
+                let width = 0;
+                const viewport = document.createElement("meta");
+                viewport.name = "viewport";
+                const fit = () => {
+                    width = window.outerWidth;
+                    // Try the real width first: the email may adapt to it
+                    viewport.content = "width=device-width, initial-scale=1";
+                    const page = document.documentElement;
+                    if (!document.body || page.scrollWidth <= page.clientWidth + 1) return;
+                    const margin = parseFloat(getComputedStyle(document.body).marginRight) || 0;
+                    viewport.content = "width=" + Math.ceil(page.scrollWidth + margin);
+                };
+                document.querySelectorAll("meta[name=viewport i]").forEach(other => other.remove());
+                document.head.append(viewport);
+                fit();
+                window.addEventListener("load", fit);  // Pictures can make it wider
+                window.addEventListener("resize", () => { if (window.outerWidth != width) fit(); });
+            })()
+            """
         }
 
         func load(_ document: MessageDocument, in view: WKWebView) {
