@@ -140,6 +140,7 @@
 "compose_photo_name %lld" = "Photo %lld";
 "compose_photos" = "Choose Photos";
 "compose_remove %@" = "Remove %@";
+"notification_button_failed" = "The Email Wasn't Changed";
 "notifications_content_toggle" = "Show Sender and Subject";
 "notifications_denied" = "Notifications are turned off for this app in the Settings app.";
 "notifications_failed %@" = "Notifications could not be set up. %@";

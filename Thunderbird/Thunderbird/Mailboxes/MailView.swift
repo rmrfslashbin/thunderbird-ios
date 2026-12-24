@@ -20,6 +20,15 @@ struct MailView: View {
     @State private var opened: Opened?
     @Environment(\.scenePhase) private var scenePhase: ScenePhase
 
+    // Goes up when something other than the list changed what is in it
+    private var version: Int {
+        #if os(iOS)
+        finishedMessages + NewMailNotifications.shared.changes
+        #else
+        finishedMessages
+        #endif
+    }
+
     // A message that was opened from outside the list
     private struct Opened: Hashable {
         let email: Email
@@ -97,7 +106,7 @@ struct MailView: View {
                 column = .content
             }
         } content: {
-            EmailListView(shown: shown, place: place, actions: actions, version: finishedMessages)
+            EmailListView(shown: shown, place: place, actions: actions, version: version)
                 .navigationDestination(item: $opened) { opened in
                     MessagePager(opened.email, place: MailPlace(Self.inbox, in: [opened.account]), actions: actions) {}
                 }
