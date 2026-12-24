@@ -26,6 +26,8 @@ final class NewMailNotifications {
         case signedOut
         /// This sign-in isn't allowed to use notifications.
         case refused
+        /// Apple hasn't given this device a token yet. The setup goes on by itself once it has.
+        case waiting
         case failed(String)
     }
 
@@ -37,7 +39,7 @@ final class NewMailNotifications {
     /// The mail that a tapped notification or a link leads to, until it was opened.
     var link: MailLink?
 
-    @ObservationIgnored private var deviceToken: Result<String, Error>?
+    @ObservationIgnored private let deviceToken: PushToken = PushToken { UIApplication.shared.registerForRemoteNotifications() }
     private static let service: URL = URL(string: "https://api.pbj.webby.sigler.io/api/v1/devices")!
     private static let registrationKey: String = "notificationRegistration"
     private let logger: Logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "", category: "notifications")
@@ -74,12 +76,12 @@ final class NewMailNotifications {
         status = .off
         UIApplication.shared.unregisterForRemoteNotifications()
         NotificationSettings.delete()
-        if case .success(let device) = deviceToken, let token: String = try? await NotificationSignIn.shared.token() {
+        if let device: String = deviceToken.value, let token: String = try? await NotificationSignIn.shared.token() {
             _ = try? await send("DELETE", Self.service.appending(path: device), token: token)
         }
         guard !isOn else { return }  // Turned on again meanwhile
         UserDefaults.standard.removeObject(forKey: Self.registrationKey)
-        deviceToken = nil
+        deviceToken.reset()
         NotificationSignIn.shared.signOut()
     }
 
@@ -95,14 +97,11 @@ final class NewMailNotifications {
 
     /// Tells the service which device to notify.
     func register() async {
-        UIApplication.shared.registerForRemoteNotifications()
-        // iOS says nothing at all without a connection
-        for _ in 0..<40 where deviceToken == nil {
-            try? await Task.sleep(for: .milliseconds(500))
-        }
-        guard isOn else { return }
+        guard isOn else { return }  // A late token may come after they were turned off
+        deviceToken.arrivedLate = { [weak self] in Task { await self?.register() } }
         let result: Result<Void, Error> = await Result {
-            guard let device: String = try deviceToken?.get() else { throw URLError(.notConnectedToInternet) }
+            let device: String = try await deviceToken.get()
+            guard isOn else { return }
             let defaults: UserDefaults = .standard
             let last: [String: Any] = defaults.dictionary(forKey: Self.registrationKey) ?? [:]
             if last["device"] as? String == device, let date: Date = last["date"] as? Date, date.timeIntervalSinceNow > -86_400.0, status == .on { return }
@@ -118,11 +117,11 @@ final class NewMailNotifications {
     }
 
     func didRegister(_ token: Data) {
-        deviceToken = .success(token.map { String(format: "%02x", $0) }.joined())
+        deviceToken.receive(.success(token.map { String(format: "%02x", $0) }.joined()))
     }
 
     func didFailToRegister(_ error: Error) {
-        deviceToken = .failure(error)
+        deviceToken.receive(.failure(error))
     }
 
     private static var environment: String {
@@ -138,6 +137,7 @@ final class NewMailNotifications {
         switch result {
         case .success: nil
         case .failure(NotificationSignIn.Failure.signedOut): .signedOut
+        case .failure(PushToken.Failure.waiting): .waiting
         case .failure(let error as URLError) where error.code == .userAuthenticationRequired: .refused
         case .failure(let error): .failed(error.message)
         }
@@ -257,6 +257,7 @@ struct NewMailNotificationsSection: View {
         case .denied: Text("notifications_denied")
         case .signedOut: Text("notifications_signed_out")
         case .refused: Text("notifications_refused")
+        case .waiting: Text("notifications_waiting")
         case .failed(let message): Text("notifications_failed \(message)")
         }
     }
@@ -282,7 +283,7 @@ struct NewMailNotificationsSection: View {
                     if let url: URL = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) }
                 }
             case .signedOut, .refused: Button("notifications_sign_in", action: turnOn)
-            case .failed: Button("retry_button", action: turnOn)
+            case .waiting, .failed: Button("retry_button", action: turnOn)
             }
         } footer: {
             footer
