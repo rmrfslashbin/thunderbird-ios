@@ -15,7 +15,7 @@ extension Account {
     /// - Returns: What went wrong with the copy, if it couldn't be kept. The message was sent all the same.
     /// - Throws: Why the message wasn't sent. Only `SMTPError.deliveryUnknown` leaves open whether it was.
     public func send(_ message: OutgoingMessage) async throws -> Error? {
-        guard let sender: EmailAddress = emailAddress else {
+        guard let sender: EmailAddress = sender(of: message) else {
             throw AccountError.emailAddressNotFound
         }
         let email: SMTP.Email = try message.email(from: sender)
@@ -42,7 +42,7 @@ extension Account {
         case .jmap:
             do {
                 let isCopied: Bool = try await withJMAP { client in
-                    try await client.send(source, from: try sender.envelopeAddress, to: recipients)
+                    try await client.send(source, from: EmailAddress(try sender.envelopeAddress, label: sender.label), to: recipients)
                 }
                 if !isCopied { problem = JMAPError.set(.notFound) }
             } catch JMAPError.deliveryUnknown {
@@ -63,7 +63,7 @@ extension Account {
 
     /// Saves a message in the Drafts mailbox, in place of the draft it was made from.
     public func save(_ message: OutgoingMessage) async throws {
-        guard let sender: EmailAddress = emailAddress else {
+        guard let sender: EmailAddress = sender(of: message) else {
             throw AccountError.emailAddressNotFound
         }
         let source: Data = try message.email(from: sender).message(includesBlindCopied: true, isDraft: true)
@@ -74,6 +74,15 @@ extension Account {
         if let draft: EmailReference = message.draft, draft.accountID == id {
             try? await delete(draft)  // Only now that the new one is safe. Having both is better than having neither.
         }
+    }
+
+    // As the account has it now: the address may have been removed or renamed since the message was started
+    private func sender(of message: OutgoingMessage) -> EmailAddress? { message.sender.flatMap { identity($0.value) } ?? sender }
+
+    /// The addresses that the mail server knows this person by, besides those the account has. Only JMAP can tell.
+    public func offeredIdentities() async throws -> [EmailAddress] {
+        guard emailProtocol == .jmap else { return [] }
+        return try await withJMAP { try await $0.identities() }.filter { $0.value.isEmailAddress && !$0.value.hasPrefix("*") && identity($0.value) == nil }
     }
 
     /// Deletes an email for good.

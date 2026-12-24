@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
+import EmailAddress
 import Foundation
 import OSLog
 
@@ -80,6 +81,12 @@ public class JMAPClient {
             try session.downloadURL(account: id, blob: email.blobID, name: "message.eml", type: "message/rfc822"), authorization: authorization)
     }
 
+    /// The addresses that the server lets this person send from, with their names.
+    public func identities() async throws -> [EmailAddress] {
+        let response: MethodGetResponse = try await perform([Identity.GetMethod(accountID: try await accountID)])
+        return try response.decode([Identity].self).map { EmailAddress($0.email, label: $0.name) }
+    }
+
     /// Sends a message and moves it to the Sent mailbox.
     ///
     /// - Parameters:
@@ -89,14 +96,22 @@ public class JMAPClient {
     /// - Returns: Whether the email is in the Sent mailbox.
     /// - Throws: ``JMAPError/deliveryUnknown`` if the connection ended before the server confirmed; after any other error the
     ///   email wasn't sent.
-    public func send(_ message: Data, from sender: String, to recipients: [String]) async throws -> Bool {
+    public func send(_ message: Data, from sender: EmailAddress, to recipients: [String]) async throws -> Bool {
         let accountID: String = try await accountID
         guard try await currentSession.capability(for: .submission) != nil else {
             throw JMAPError.set(.forbiddenToSend)
         }
         let response: MethodGetResponse = try await perform([Identity.GetMethod(accountID: accountID)])
-        guard let identity: Identity = try response.decode([Identity].self).first(where: { $0.covers(sender) }) else {
-            throw JMAPError.set(.forbiddenFrom)
+        let identityID: String
+        if let identity: Identity = try response.decode([Identity].self).first(where: { $0.covers(sender.value) }) {
+            identityID = identity.id
+        } else {
+            // The server refuses if the person may not send from this address
+            let response: MethodSetResponse = try await perform([Identity.CreateMethod(address: sender, accountID: accountID)])
+            guard let id: String = (response.created["identity"] as? [String: Any])?["id"] as? String else {
+                throw JMAPError.set(.forbiddenFrom)
+            }
+            identityID = id
         }
         let mailboxes: [Mailbox] = try await mailboxes()
         let sent: Mailbox? = mailboxes.first { $0.role == .sent }
@@ -110,7 +125,7 @@ public class JMAPClient {
             changes["mailboxIds/\(sent.id)"] = true
         }
         let submission: SubmissionMethod = SubmissionMethod(
-            emailID: emailID, identityID: identity.id, sender: sender, recipients: recipients, changes: changes, accountID: accountID)
+            emailID: emailID, identityID: identityID, sender: sender.value, recipients: recipients, changes: changes, accountID: accountID)
         do {
             // The second response is about the changes to the email
             let responses: [MethodSetResponse] = try await perform([submission]).compactMap { $0 as? MethodSetResponse }

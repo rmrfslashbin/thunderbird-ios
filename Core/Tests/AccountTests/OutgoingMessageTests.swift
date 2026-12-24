@@ -99,4 +99,30 @@ struct OutgoingMessageTests {
         message.files = [OutgoingMessage.File(name: "a", type: "text/plain", data: Data([1, 2]))]
         #expect(try JSONDecoder().decode(OutgoingMessage.self, from: try JSONEncoder().encode(message)) == message)
     }
+
+    //Expect: Send from the address that the email came to, with the name the account has for it.
+    @Test func sender() throws {
+        var account: Account = Account(identities: ["login@example.com", EmailAddress("me@example.com", label: "Me"), "shop@example.com"])
+        #expect(OutgoingMessage(from: account).sender?.value == "login@example.com")
+        account.set(EmailAddress("shop@example.com", label: "Shop"), replacing: "shop@example.com", isDefault: true)
+        #expect(OutgoingMessage(from: account).sender == EmailAddress("shop@example.com", label: "Shop"))
+        #expect(OutgoingMessage(replyingTo: email(), all: false, introduction: "", in: account).sender == EmailAddress("me@example.com", label: "Me"))
+        #expect(OutgoingMessage(forwarding: email(), introduction: "", in: account).sender?.value == "me@example.com")
+        #expect(OutgoingMessage(draft: email(from: "me@example.com", to: ["shop@example.com"]), in: account).sender?.value == "me@example.com")
+        #expect(OutgoingMessage(replyingTo: email(to: ["list@example.com"]), all: false, introduction: "", in: account).sender?.value == "shop@example.com")
+    }
+
+    //Expect: Keep the address that signs in, and fall back on it when the default is removed.
+    @Test func identities() throws {
+        var account: Account = Account(identities: ["login@example.com"])
+        account.set(EmailAddress("other@example.com", label: "New Name"), replacing: "login@example.com", isDefault: false)
+        #expect(account.identities == [EmailAddress("login@example.com", label: "New Name")])
+        account.set("me@example.com", replacing: nil, isDefault: true)
+        account.set("me@example.com", replacing: nil, isDefault: true)
+        #expect(account.identities.map(\.value) == ["login@example.com", "me@example.com"])
+        account.set("I@example.com", replacing: "me@example.com", isDefault: true)
+        #expect(account.sender?.value == "I@example.com")
+        account.identities.removeLast()
+        #expect(account.sender?.value == "login@example.com")
+    }
 }

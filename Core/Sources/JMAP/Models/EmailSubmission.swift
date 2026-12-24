@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
+import EmailAddress
 import Foundation
 
 extension Email {
@@ -41,6 +42,7 @@ extension Email {
 /// A person or address that emails can be sent as: https://www.rfc-editor.org/rfc/rfc8621#section-6
 struct Identity: Decodable, Sendable {
     let id: String
+    let name: String?
     let email: String
 
     struct GetMethod: Method {
@@ -51,6 +53,21 @@ struct Identity: Decodable, Sendable {
 
         var using: [Capability.Key] { [.core, .mail, .submission] }
         var object: [Any] { [Self.name, ["accountId": accountID, "ids": NSNull()], id.uuidString] }
+    }
+
+    /// Adds an identity: https://www.rfc-editor.org/rfc/rfc8621#section-6.3
+    struct CreateMethod: Method {
+        let address: EmailAddress
+
+        // MARK: Method
+        static let name: String = "Identity/set"
+        let accountID: String
+        let id: UUID = UUID()
+
+        var using: [Capability.Key] { [.core, .mail, .submission] }
+        var object: [Any] {
+            [Self.name, ["accountId": accountID, "create": ["identity": ["email": address.value, "name": address.label ?? ""]]], id.uuidString]
+        }
     }
 
     /// Whether `address` can be sent from. An identity can stand for a whole domain, as `*@example.com`.

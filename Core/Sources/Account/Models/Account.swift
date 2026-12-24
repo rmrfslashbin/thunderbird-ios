@@ -23,6 +23,8 @@ public struct Account: Codable, Equatable, Hashable, Identifiable, Sendable {
     public var autoconfigured: Source?
     /// Which folders to archive in; `nil` to go on with the ones that are there. See ``ArchiveFolders``.
     public var archiveFolders: ArchiveFolders?
+    /// Which of the ``identities`` new messages come from; `nil` for the first.
+    var defaultIdentity: String?
 
     /// The incoming server used by the account, preferring JMAP and falling back to IMAP.
     public var incomingServer: Server? { server(.jmap) ?? server(.imap) ?? nil }
@@ -30,6 +32,33 @@ public struct Account: Codable, Equatable, Hashable, Identifiable, Sendable {
     public var outgoingServer: Server? { server(.jmap) ?? server(.smtp) ?? nil }
     /// The primary email address identity of the account.
     public var emailAddress: EmailAddress? { identities.first }
+    /// The address that new messages come from.
+    public var sender: EmailAddress? { defaultIdentity.flatMap { identity($0) } ?? identities.first }
+
+    /// The account's own version of an address, if it is one of its ``identities``.
+    public func identity(_ address: String) -> EmailAddress? {
+        identities.first { $0.value.lowercased() == address.lowercased() }
+    }
+
+    /// Adds an address to send from, or changes one.
+    ///
+    /// The first one stays the first, because the account signs in with it.
+    ///
+    /// - Parameters:
+    ///   - identity: The address and the name to show with it.
+    ///   - address: The address it was before; `nil` to add it.
+    ///   - isDefault: Whether new messages come from it.
+    public mutating func set(_ identity: EmailAddress, replacing address: String?, isDefault: Bool) {
+        if let index: Int = identities.firstIndex(where: { [address, identity.value].contains($0.value) }) {
+            identities[index] = index == 0 ? EmailAddress(identities[0].value, label: identity.label) : identity
+        } else {
+            identities.append(identity)
+        }
+        if isDefault {
+            defaultIdentity = identity.value
+        }
+    }
+
     /// The date when the authentication credentials were last changed.
     public private(set) var authChanged: Date?
 

@@ -154,7 +154,62 @@ struct ComposeView: View {
         }
     }
 
+    // An address of one of the accounts
+    private struct Sender: Hashable, Identifiable {
+        let accountID: UUID
+        let address: EmailAddress
+
+        var id: String { "\(accountID)/\(address.value)" }
+    }
+
+    private var senders: [Sender] {
+        accountManager.allAccounts.flatMap { account in account.identities.map { Sender(accountID: account.id, address: $0) } }
+    }
+
+    private var sender: Binding<String> {
+        Binding(
+            get: {
+                let address: String = message.sender?.value ?? account?.sender?.value ?? ""
+                return senders.first { $0.accountID == message.accountID && $0.address.value.lowercased() == address.lowercased() }?.id ?? ""
+            },
+            set: { id in
+                guard let sender: Sender = senders.first(where: { $0.id == id }) else { return }
+                message.accountID = sender.accountID
+                message.sender = sender.address
+            })
+    }
+
     @ViewBuilder private var addresses: some View {
+        if senders.count > 1 {
+            row {
+                HStack {
+                    Text("from_header")
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                    Menu {
+                        Picker("from_header", selection: sender) {
+                            ForEach(senders) { sender in
+                                Text(verbatim: sender.address.value).tag(sender.id)
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 4.0) {
+                            Text(verbatim: message.sender?.value ?? account?.sender?.value ?? "")
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                            Image(systemName: "chevron.up.chevron.down")
+                                .font(.caption)
+                                .accessibilityHidden(true)
+                            Spacer(minLength: 0.0)
+                        }
+                        .frame(minHeight: 44.0)
+                        .contentShape(.rect)
+                    }
+                    .accessibilityLabel("from_header")
+                    .accessibilityValue(Text(verbatim: message.sender?.value ?? account?.sender?.value ?? ""))
+                }
+            }
+        }
         row {
             HStack(alignment: .top) {
                 AddressField("to_header", field: .to, addresses: $message.to, typed: $typed[.to], focus: $focus)
@@ -172,22 +227,6 @@ struct ComposeView: View {
         if showsCopies {
             row { AddressField("cc_header", field: .cc, addresses: $message.cc, typed: $typed[.cc], focus: $focus) }
             row { AddressField("bcc_header", field: .bcc, addresses: $message.bcc, typed: $typed[.bcc], focus: $focus) }
-        }
-        if accountManager.allAccounts.count > 1 {
-            row {
-                HStack {
-                    Text("from_header")
-                        .foregroundStyle(.secondary)
-                    Picker("from_header", selection: $message.accountID) {
-                        ForEach(accountManager.allAccounts) { account in
-                            Text(verbatim: account.emailAddress?.value ?? account.name)
-                                .tag(account.id)
-                        }
-                    }
-                    .labelsHidden()
-                    Spacer()
-                }
-            }
         }
         row {
             HStack(alignment: .firstTextBaseline) {
