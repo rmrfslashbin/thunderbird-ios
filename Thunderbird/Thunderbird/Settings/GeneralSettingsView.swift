@@ -10,6 +10,7 @@ struct GeneralSettingsView: View {
     @Environment(AccountManager.self) private var accountManager: AccountManager
     @Environment(\.dismiss) private var dismiss: DismissAction
     @State private var isAdding: Bool = false
+    @State private var isImporting: Bool = false
 
     private static let source: URL = URL(string: "https://github.com/rmrfslashbin/thunderbird-ios")!
 
@@ -31,6 +32,11 @@ struct GeneralSettingsView: View {
                     Button("add_account_header", systemImage: "plus") {
                         isAdding = true
                     }
+                    #if os(iOS)
+                    Button("import_title", systemImage: "qrcode.viewfinder") {
+                        isImporting = true
+                    }
+                    #endif
                 }
                 Section {
                     LabeledContent("about_version", value: version)
@@ -51,6 +57,9 @@ struct GeneralSettingsView: View {
                 }
             }
             .sheet(isPresented: $isAdding) { AccountView() }
+            #if os(iOS)
+            .sheet(isPresented: $isImporting) { ImportView() }
+            #endif
         }
     }
 }

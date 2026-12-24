@@ -383,6 +383,7 @@
 				INFOPLIST_FILE = Thunderbird/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Underveil Mail";
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+				INFOPLIST_KEY_NSCameraUsageDescription = "To scan the codes that Thunderbird on your computer shows, and take over your accounts.";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphoneos*]" = YES;
@@ -431,6 +432,7 @@
 				INFOPLIST_FILE = Thunderbird/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Underveil Mail";
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+				INFOPLIST_KEY_NSCameraUsageDescription = "To scan the codes that Thunderbird on your computer shows, and take over your accounts.";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphoneos*]" = YES;
