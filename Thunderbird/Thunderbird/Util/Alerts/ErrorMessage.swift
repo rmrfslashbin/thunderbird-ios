@@ -14,6 +14,9 @@ extension Error {
         case let error as JMAPError: error.text
         case let error as SMTPError: error.text
         case let error as URLError: error.text
+        #if os(iOS)
+        case let error as NotificationSignIn.Failure where error == .closedBySystem: String(localized: "error_sign_in_closed")
+        #endif
         case let error as TokenError: error.isTemporary ? String(localized: "error_offline") : String(localized: "error_sign_in_again")
         default: String(localized: "error_other \(localizedDescription)")
         }

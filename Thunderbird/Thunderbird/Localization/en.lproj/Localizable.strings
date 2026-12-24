@@ -156,6 +156,7 @@
 "error_sign_in" = "The mail server didn't accept the sign-in. Check the email address and password.";
 "error_sign_in %@" = "The mail server didn't accept the sign-in. Check the email address and password. The server said: \U201C%@\U201D";
 "error_sign_in_again" = "Your sign-in has expired. Tap the account in Settings to sign in again.";
+"error_sign_in_closed" = "iOS closed the sign-in page, because it hasn't linked this app to webby.sigler.io yet. That can take a few hours. Then update or reinstall the app and try again.";
 "error_starttls" = "This server doesn't offer STARTTLS. Choose TLS for the security instead.";
 "error_timed_out" = "The mail server didn't answer in time. Check the security and port in the server settings.";
 "error_unavailable" = "The mail server can't sign anyone in right now. Try again later.";
