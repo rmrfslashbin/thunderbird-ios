@@ -58,6 +58,9 @@
 "more_button" = "More";
 "move_button" = "Move";
 "move_title" = "Move To";
+"folder_collapse %@" = "Hide folders in %@";
+"folder_expand %@" = "Show folders in %@";
+"mailbox_unread %lld" = "%lld unread";
 "next_email_button" = "Next Message";
 "previous_email_button" = "Previous Message";
 "trash_button" = "Move to Trash";

@@ -93,8 +93,48 @@ extension Account {
         try await move(emails, from: source, to: try await mailbox(role))
     }
 
+    /// Moves an email to the archive, into the folder for its date if the account archives by year or month. See
+    /// ``ArchiveFolders``. The folders are created as needed.
+    public func archive(_ email: Email, from source: Mailbox) async throws {
+        let archive: Mailbox = try await mailbox(.archive)
+        var mailboxes: [Mailbox] = try await mailboxes()
+        var folders: ArchiveFolders = archiveFolders ?? ArchiveFolders(matching: archive, in: mailboxes)
+        if server(.smtp)?.keepsCopies == true { folders = .single }  // Gmail's archive is all of its mail, not a folder
+        var target: Mailbox = archive
+        for name in folders.path(for: email.sent ?? email.received ?? .now) {
+            if let folder: Mailbox = mailboxes.children(of: target).first(where: { $0.lastName == name }) {
+                target = folder
+                continue
+            }
+            var problem: Error?
+            do {
+                try await createMailbox(name, inside: target, separator: mailboxes.lazy.compactMap(\.pathSeparator).first ?? "/")
+            } catch {
+                problem = error  // Fine if another app was quicker
+            }
+            mailboxes = try await self.mailboxes()
+            guard let folder: Mailbox = mailboxes.children(of: target).first(where: { $0.lastName == name }) else {
+                throw problem ?? AccountError.jmap(.set(.notFound))
+            }
+            target = folder
+        }
+        try await move([EmailReference(email, in: self)], from: source, to: target)
+    }
+
+    private func createMailbox(_ name: String, inside parent: Mailbox, separator: Character) async throws {
+        switch emailProtocol {
+        case .imap:
+            let mailbox: Mailbox = Mailbox("\(parent.name)\(parent.pathSeparator ?? separator)\(name)")
+            try await createMailbox(mailbox.name)
+            try? await setSubscribed(mailbox, true)  // Other apps may only show the mailboxes that are
+        case .jmap:
+            try await createMailbox(name, in: parent.id)
+        }
+    }
+
     /// Moves emails from one mailbox to another.
     public func move(_ emails: [EmailReference], from source: Mailbox, to target: Mailbox) async throws {
+        guard !source.isSame(as: target) else { return }
         switch emailProtocol {
         case .imap:
             try await withSelected(emails) { client, uids in
@@ -149,10 +189,11 @@ extension Account {
     // The mailbox for a purpose, which is created if there is none
     private func mailbox(_ role: Mailbox.Role) async throws -> Mailbox {
         let name: String = role.rawValue.capitalized
+        let names: [String] = role == .archive ? [name, "Archives"] : [name]  // As Thunderbird on a computer calls it
         func find() async throws -> Mailbox? {
             // More than one can look right by its name, such as "Sent" and "Archive/Sent". The one closest to the top is meant.
             let mailboxes: [Mailbox] = try await mailboxes().sorted { $0.name.count < $1.name.count }
-            return mailboxes.first { $0.role == role } ?? mailboxes.first { $0.name == name && $0.parentID == nil }
+            return mailboxes.first { $0.role == role } ?? mailboxes.first { names.contains($0.name) && $0.parentID == nil }
         }
         if let mailbox: Mailbox = try await find() { return mailbox }
         try await createMailbox(name)

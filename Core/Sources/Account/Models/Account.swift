@@ -21,6 +21,8 @@ public struct Account: Codable, Equatable, Hashable, Identifiable, Sendable {
     public var servers: [Server]
     public var avatarColor: String
     public var autoconfigured: Source?
+    /// Which folders to archive in; `nil` to go on with the ones that are there. See ``ArchiveFolders``.
+    public var archiveFolders: ArchiveFolders?
 
     /// The incoming server used by the account, preferring JMAP and falling back to IMAP.
     public var incomingServer: Server? { server(.jmap) ?? server(.imap) ?? nil }
@@ -580,14 +582,16 @@ extension Account {
 
     /// Create a mailbox with the given name.
     ///
-    /// - Parameter name: The full name of the new mailbox.
+    /// - Parameters:
+    ///   - name: The full name of the new mailbox.
+    ///   - parentID: The `id` of the mailbox to create it in, for JMAP. For IMAP, the full name says where it goes.
     /// - Throws: An error if the server refuses or the request fails.
-    public func createMailbox(_ name: String) async throws {
+    public func createMailbox(_ name: String, in parentID: String? = nil) async throws {
         switch emailProtocol {
         case .imap:
             try await withIMAP { try await $0.create(mailbox: IMAP.Mailbox.Name(name)) }
         case .jmap:
-            try await withJMAP { try await $0.create(mailbox: JMAP.Mailbox(name: name)) }
+            try await withJMAP { try await $0.create(mailbox: JMAP.Mailbox(name: name, parentID: parentID)) }
         }
     }
 

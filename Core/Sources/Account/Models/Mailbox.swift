@@ -148,7 +148,7 @@ extension IMAP.Mailbox.Path {
         let rawValue: String = lastPathComponent.lowercased().components(separatedBy: .whitespaces)[0]
         if let role: Mailbox.Role = Mailbox.Role(rawValue: rawValue) {
             return role
-        } else if rawValue.hasPrefix("archived") {
+        } else if rawValue == "archives" || rawValue.hasPrefix("archived") {
             return .archive
         } else if rawValue.hasPrefix("spam") || rawValue.hasPrefix("junk") || rawValue.hasPrefix("bulk") {
             return .junk
