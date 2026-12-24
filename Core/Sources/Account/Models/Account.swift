@@ -627,8 +627,15 @@ extension Account {
 extension Account {
     /// An email's text and attachments, from the device if they were kept there.
     public func body(of email: Email) async throws -> EmailBody? {
-        if let body: EmailBody = await MailCache.shared.body(of: email, in: id) { return body }
-        let body: EmailBody? = try await self.email(email).body
+        let kept: EmailBody? = await MailCache.shared.body(of: email, in: id)
+        if let kept, !kept.isIncomplete { return kept }
+        let body: EmailBody?
+        do {
+            body = try await self.email(email).body
+        } catch {
+            guard let kept, !(error is CancellationError) else { throw error }
+            return kept
+        }
         if let body {
             await MailCache.shared.save(body, of: email, in: id)
         }

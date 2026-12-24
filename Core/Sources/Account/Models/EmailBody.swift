@@ -33,6 +33,11 @@ public struct EmailBody: CustomStringConvertible, Sendable {
     /// Plain-text only or alternative message body
     public let text: String?
 
+    /// How to leave the mailing list that the email came from, if it says so.
+    public let unsubscribe: Unsubscribe?
+    /// Whether it was kept on the device by an older version of the app, which didn't read everything.
+    var isIncomplete: Bool = false
+
     /// HTML source decoded from message body with formatting options
     ///
     /// By default, related media attachments are inlined as base64-encoded data attributes`.
@@ -56,12 +61,15 @@ public struct EmailBody: CustomStringConvertible, Sendable {
     ///   - text: The plain text content of the email.
     ///   - attachments: The list of file attachments.
     ///   - preview: The plain textsummary of the email body.
+    ///   - unsubscribe: How to leave the mailing list that the email came from.
     public init(
         html: String? = nil,
         text: String? = nil,
         attachments: [EmailAttachment] = [],
-        preview: String? = nil
+        preview: String? = nil,
+        unsubscribe: Unsubscribe? = nil
     ) {
+        self.unsubscribe = unsubscribe
         self.attachments = attachments
         self.text = text
         _preview = preview
@@ -90,7 +98,9 @@ extension EmailBody {
         let html: String? = !components.html.isEmpty ? components.html.joined() : nil
         let text: String? = !components.text.isEmpty ? components.text.joined() : nil
         let preview: String? = nil  // TODO: Generate preview text
-        self.init(html: html, text: text, attachments: components.0, preview: preview)
+        let headers: [String: String] = body.part.listHeaders
+        let unsubscribe: Unsubscribe? = Unsubscribe(headers["list-unsubscribe"], post: headers["list-unsubscribe-post"])
+        self.init(html: html, text: text, attachments: components.0, preview: preview, unsubscribe: unsubscribe)
     }
 }
 
