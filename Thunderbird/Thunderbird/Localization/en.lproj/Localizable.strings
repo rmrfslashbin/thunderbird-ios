@@ -198,6 +198,7 @@
 "about_license" = "Underveil Mail is a separate app based on Thunderbird for iOS, used under the Mozilla Public License 2.0. It isn't made or endorsed by the Thunderbird project.";
 
 //Mailboxes
+"all_inboxes" = "All Inboxes";
 "mailboxes_header" = "Mailboxes";
 "mailboxes_loading" = "Loading mailboxes";
 "mailboxes_failed" = "Can't Load Mailboxes";

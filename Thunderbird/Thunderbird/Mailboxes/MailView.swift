@@ -72,25 +72,34 @@ struct MailView: View {
     // Made once so its `id` doesn't change and restart the load
     private static let inbox: Mailbox = Mailbox("INBOX", role: .inbox)
 
-    // The chosen mailbox, or the first account's inbox if none is chosen or the chosen one's account was removed
+    private static let allInboxes: MailboxSelection = MailboxSelection(accountID: .allInboxes, mailbox: inbox)
+
+    // The chosen mailbox. If none is chosen, or the chosen one's account was removed, the inbox, or all of them.
     private var shown: MailboxSelection? {
         if let selection, accountManager.account(for: selection.accountID) != nil {
             return selection
         }
+        if accountManager.allAccounts.count > 1 { return Self.allInboxes }
         return accountManager.allAccounts.first.map { MailboxSelection(accountID: $0.id, mailbox: Self.inbox) }
+    }
+
+    private var place: MailPlace? {
+        guard let shown else { return nil }
+        let accounts: [Account] = shown.accountID == .allInboxes ? accountManager.allAccounts : accountManager.account(for: shown.accountID).map { [$0] } ?? []
+        return MailPlace(shown.mailbox, in: accounts)
     }
 
     // MARK: View
     var body: some View {
         NavigationSplitView(preferredCompactColumn: $column) {
-            MailboxListView(shown: shown) { mailbox in
+            MailboxListView(shown: shown, allInboxes: Self.allInboxes) { mailbox in
                 selection = mailbox
                 column = .content
             }
         } content: {
-            EmailListView(shown: shown, account: shown.flatMap { accountManager.account(for: $0.accountID) }, actions: actions, version: finishedMessages)
+            EmailListView(shown: shown, place: place, actions: actions, version: finishedMessages)
                 .navigationDestination(item: $opened) { opened in
-                    MessagePager(opened.email, account: opened.account, mailbox: Self.inbox, actions: actions) {}
+                    MessagePager(opened.email, place: MailPlace(Self.inbox, in: [opened.account]), actions: actions) {}
                 }
         } detail: {
             ContentUnavailableView("email_none_selected", systemImage: "envelope")

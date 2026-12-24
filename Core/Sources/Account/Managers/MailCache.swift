@@ -103,6 +103,7 @@ public actor MailCache {
     public func remove(_ accountID: UUID) {
         removed.insert(accountID)
         try? FileManager.default.removeItem(at: folder(accountID))
+        try? FileManager.default.removeItem(at: folder(.allInboxes))  // Some of it was in there too
     }
 
     private func folder(_ accountID: UUID) -> URL { url.appending(path: accountID.uuidString, directoryHint: .isDirectory) }
@@ -115,7 +116,7 @@ public actor MailCache {
         return folder(accountID).appending(path: "list-\(key.hashed).json")
     }
 
-    private func file(of email: Email, in accountID: UUID) -> URL { bodies(accountID).appending(path: "\(email.id.hashed).json") }
+    private func file(of email: Email, in accountID: UUID) -> URL { bodies(accountID).appending(path: "\(email.serverID.hashed).json") }
 
     private func read<T: Decodable>(_ file: URL) -> T? {
         guard let data: Data = try? Data(contentsOf: file) else { return nil }
@@ -213,6 +214,7 @@ private struct StoredEmail: Codable {
     let mailboxName: String?
     let uidValidity: UInt32?
     let id: String
+    let accountID: UUID?
 
     init(_ email: Email) {
         func stored(_ addresses: [EmailAddressProtocol]) -> [StoredAddress] { addresses.flatMap(\.addresses).map { StoredAddress($0) } }
@@ -236,11 +238,12 @@ private struct StoredEmail: Codable {
         uid = email.uid?.rawValue
         mailboxName = email.mailboxName
         uidValidity = email.uidValidity.map { UInt32($0) }
-        id = email.id
+        id = email.serverID
+        accountID = email.accountID
     }
 
     var email: Email {
-        Email(
+        var email: Email = Email(
             from: from.map(\.address),
             sender: sender.map(\.address),
             replyTo: replyTo.map(\.address),
@@ -263,6 +266,8 @@ private struct StoredEmail: Codable {
             uidValidity: uidValidity.flatMap { UIDValidity(exactly: $0) },
             id: id
         )
+        email.accountID = accountID
+        return email
     }
 }
 

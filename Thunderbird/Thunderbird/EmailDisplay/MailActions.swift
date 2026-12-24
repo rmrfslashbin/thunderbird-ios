@@ -80,21 +80,28 @@ final class MailActions {
         if !hidden.contains(email.id) { gone.remove(email.id) }
     }
 
-    func move(_ emails: [Email], from mailbox: Mailbox, to destination: Destination, in account: Account) {
+    func move(_ emails: [Email], from place: MailPlace, to destination: Destination) {
         let hidden: Set<Email.ID> = hidden
         let emails: [Email] = emails.filter { !hidden.contains($0.id) }
-        let references: [EmailReference] = emails.map { EmailReference($0, in: account) }
+        let groups: [(account: Account, emails: [Email])] = place.grouped(emails)
         move(Set(emails.map(\.id)), to: destination) {
-            switch destination {
-            case .archive: try await account.archive(emails, from: mailbox)
-            case .trash: try await account.move(references, from: mailbox, to: .trash)
-            case .junk: try await account.setJunk(true, for: references, from: mailbox)
-            case .notJunk: try await account.setJunk(false, for: references, from: mailbox)
-            case .mailbox(let target): try await account.move(references, from: mailbox, to: target)
-            case .nowhere:
-                for reference in references {
-                    try await account.delete(reference)
-                }
+            for (account, emails) in groups {
+                try await Self.move(emails, from: place.mailbox, to: destination, in: account)
+            }
+        }
+    }
+
+    private static func move(_ emails: [Email], from mailbox: Mailbox, to destination: Destination, in account: Account) async throws {
+        let references: [EmailReference] = emails.map { EmailReference($0, in: account) }
+        switch destination {
+        case .archive: try await account.archive(emails, from: mailbox)
+        case .trash: try await account.move(references, from: mailbox, to: .trash)
+        case .junk: try await account.setJunk(true, for: references, from: mailbox)
+        case .notJunk: try await account.setJunk(false, for: references, from: mailbox)
+        case .mailbox(let target): try await account.move(references, from: mailbox, to: target)
+        case .nowhere:
+            for reference in references {
+                try await account.delete(reference)
             }
         }
     }
@@ -142,18 +149,23 @@ final class MailActions {
     }
 
     /// Adds a flag, or removes it. Shows at once, and is taken back if the server refuses.
-    func set(_ flag: Flag, _ isSet: Bool, for emails: [Email], in account: Account) {
+    func set(_ flag: Flag, _ isSet: Bool, for emails: [Email], in place: MailPlace) {
         let emails: [Email] = emails.filter { $0.flags.contains(flag) != isSet }
         guard !emails.isEmpty else { return }
+        let groups: [(account: Account, emails: [Email])] = place.grouped(emails)
         set(flag, isSet, for: Set(emails.map(\.id))) {
-            try await account.set(flag, isSet, for: emails.map { EmailReference($0, in: account) })
+            for (account, emails) in groups {
+                try await account.set(flag, isSet, for: emails.map { EmailReference($0, in: account) })
+            }
         }
     }
 
     /// Marks everything in the mailbox as read, also what isn't in the list yet.
-    func markAllRead(in mailbox: Mailbox, of account: Account) {
+    func markAllRead(in place: MailPlace) {
         set(.seen, true, for: Set(emails.filter(\.isUnread).map(\.id))) {
-            try await account.markAllRead(in: mailbox)
+            for account in place.accounts {
+                try await account.markAllRead(in: place.mailbox)
+            }
         }
     }
 
@@ -330,13 +342,12 @@ struct MovePicker: View {
 struct MailActionButtons {
     let actions: MailActions
     let emails: [Email]
-    let mailbox: Mailbox
-    let account: Account
+    let place: MailPlace
     /// Called when a button was used.
     var done: @MainActor () -> Void = {}
 
     @MainActor private func move(to destination: MailActions.Destination) {
-        withAnimation { actions.move(emails, from: mailbox, to: destination, in: account) }
+        withAnimation { actions.move(emails, from: place, to: destination) }
         done()
     }
 
@@ -344,7 +355,7 @@ struct MailActionButtons {
     @MainActor var read: some View {
         let isUnread: Bool = emails.contains(where: \.isUnread)
         return Button(isUnread ? "mark_read_button" : "mark_unread_button", systemImage: isUnread ? "envelope.open" : "envelope.badge") {
-            actions.set(.seen, isUnread, for: emails, in: account)
+            actions.set(.seen, isUnread, for: emails, in: place)
             done()
         }
     }
@@ -352,21 +363,21 @@ struct MailActionButtons {
     @MainActor var flag: some View {
         let isFlagged: Bool = !emails.isEmpty && emails.allSatisfy { $0.hasFlag(.flagged) }
         return Button(isFlagged ? "unflag_button" : "flag_button", systemImage: isFlagged ? "flag.slash" : "flag") {
-            actions.set(.flagged, !isFlagged, for: emails, in: account)
+            actions.set(.flagged, !isFlagged, for: emails, in: place)
             done()
         }
     }
 
     @MainActor @ViewBuilder var junk: some View {
-        if mailbox.role == .junk {
+        if place.mailbox.role == .junk {
             Button("not_junk_button", systemImage: "tray.and.arrow.down") { move(to: .notJunk) }
-        } else if ![.drafts, .sent].contains(mailbox.role) {
+        } else if ![.drafts, .sent].contains(place.mailbox.role) {
             Button("junk_button", systemImage: "xmark.bin") { move(to: .junk) }
         }
     }
 
     @MainActor @ViewBuilder var archive: some View {
-        if !mailbox.isArchive, ![.drafts, .trash].contains(mailbox.role) {
+        if !place.mailbox.isArchive, ![.drafts, .trash].contains(place.mailbox.role) {
             Button("archive_button", systemImage: "archivebox") {
                 move(to: .archive)
             }
@@ -375,8 +386,8 @@ struct MailActionButtons {
 
     /// - Parameter confirm: Asks before an email in the trash is deleted for good.
     @MainActor func trash(confirm: @escaping () -> Void) -> some View {
-        Button(mailbox.role == .trash ? "delete_button" : "trash_button", systemImage: "trash", role: .destructive) {
-            if mailbox.role == .trash {
+        Button(place.mailbox.role == .trash ? "delete_button" : "trash_button", systemImage: "trash", role: .destructive) {
+            if place.mailbox.role == .trash {
                 confirm()
             } else {
                 move(to: .trash)

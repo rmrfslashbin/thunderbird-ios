@@ -12,14 +12,13 @@ import SwiftUI
 struct ReadEmailView: View {
     /// - Parameters:
     ///   - email: The email to show, from the list.
-    ///   - account: The account to fetch the email's body from; `nil` to show only what `email` holds.
-    ///   - mailbox: The mailbox the email is in, to move it from there.
+    ///   - place: Where the email is, to fetch its body and to move it from there; `nil` to show only what `email` holds.
     ///   - actions: Changes the email; `nil` if it can only be read.
-    init(_ email: Email, account: Account?, mailbox: Mailbox? = nil, actions: MailActions? = nil) {
-        self.mailbox = mailbox
+    init(_ email: Email, place: MailPlace?, actions: MailActions? = nil) {
+        self.place = place
         self.actions = actions
         self.email = email
-        self.account = account
+        account = place?.account(of: email)
     }
 
     @Environment(\.compose) private var compose: @MainActor (OutgoingMessage) -> Void
@@ -31,7 +30,7 @@ struct ReadEmailView: View {
     @State private var isDeleting: Bool = false
     @Environment(\.dismiss) private var dismiss: DismissAction
     private let account: Account?
-    private let mailbox: Mailbox?
+    private let place: MailPlace?
     private let actions: MailActions?
 
     private enum Phase {
@@ -44,9 +43,9 @@ struct ReadEmailView: View {
             if let account {
                 let wasUnread: Bool = email.isUnread
                 email.body = try await account.body(of: email)
-                if let actions, wasUnread || email.isUnread {
+                if let actions, let place, wasUnread || email.isUnread {
                     email.set(.seen, true)
-                    actions.set(.seen, true, for: [email], in: account)
+                    actions.set(.seen, true, for: [email], in: place)
                 }
             }
             phase = .loaded
@@ -121,8 +120,8 @@ struct ReadEmailView: View {
         .toolbar {
             if let account {
                 ToolbarItemGroup(placement: .bottom) {
-                    if let actions, let mailbox {
-                        let buttons: MailActionButtons = MailActionButtons(actions: actions, emails: [email], mailbox: mailbox, account: account)
+                    if let actions, let place {
+                        let buttons: MailActionButtons = MailActionButtons(actions: actions, emails: [email], place: place)
                         buttons.archive
                         buttons.trash { isDeleting = true }
                         Button("move_button", systemImage: "folder") { isMoving = true }
@@ -143,16 +142,16 @@ struct ReadEmailView: View {
             if let flags { email.flags = flags }
         }
         .sheet(isPresented: $isMoving) {
-            if let account, let actions, let mailbox {
-                MovePicker(account: account, current: mailbox) { target in
-                    actions.move([email], from: mailbox, to: .mailbox(target), in: account)
+            if let account, let actions, let place {
+                MovePicker(account: account, current: place.mailbox) { target in
+                    actions.move([email], from: place, to: .mailbox(target))
                 }
             }
         }
         .confirmationDialog("delete_title", isPresented: $isDeleting, titleVisibility: .visible) {
             Button("delete_button", role: .destructive) {
-                guard let account, let actions, let mailbox else { return }
-                actions.move([email], from: mailbox, to: .nowhere, in: account)
+                guard let actions, let place else { return }
+                actions.move([email], from: place, to: .nowhere)
             }
         }
         .task {
@@ -269,6 +268,6 @@ struct EmailHeaderView: View {
                 sent: Date(),
                 subject: "Quarterly plan",
                 body: EmailBody(text: "Hi Bob,\n\nThe plan is at https://example.com.\n\nAnn")
-            ), account: nil)
+            ), place: nil)
     }
 }

@@ -9,20 +9,28 @@ import SwiftUI
 struct MailboxListView: View {
     /// - Parameters:
     ///   - shown: The mailbox whose emails are on screen.
+    ///   - allInboxes: What to choose for the inboxes of all accounts.
     ///   - select: Called with the mailbox that was tapped.
-    init(shown: MailboxSelection?, select: @escaping (MailboxSelection) -> Void) {
+    init(shown: MailboxSelection?, allInboxes: MailboxSelection, select: @escaping (MailboxSelection) -> Void) {
         self.shown = shown
+        self.allInboxes = allInboxes
         self.select = select
     }
 
     @Environment(UnifiedMailboxManager.self) private var mailboxManager: UnifiedMailboxManager
     @State private var showsSettings: Bool = false
     private let shown: MailboxSelection?
+    private let allInboxes: MailboxSelection
     private let select: (MailboxSelection) -> Void
 
     // MARK: View
     var body: some View {
         List {
+            if mailboxManager.mailboxManagers.count > 1 {
+                MailboxRowView(row: .allInboxes(unread: mailboxManager.unreadInInboxes)) { select(allInboxes) }
+                    .listRowBackground(allInboxes == shown ? Color.accentColor.opacity(0.15) : nil)
+                    .accessibilityAddTraits(allInboxes == shown ? .isSelected : [])
+            }
             ForEach(mailboxManager.mailboxManagers, id: \.account.id) { manager in
                 Section {
                     rows(manager)
@@ -178,10 +186,18 @@ struct MailboxRow: Identifiable {
 
     var id: String { folder.id }
 
+    /// The row for the inboxes of all accounts.
+    static func allInboxes(unread: Int?) -> Self {
+        let name: String = String(localized: "all_inboxes")
+        let folder: Folder = Folder(name: name, path: nil, unreadEmails: unread, totalEmails: nil, id: "all", mailbox: nil)
+        return Self(folder: folder, depth: 0, key: "all", isExpanded: nil)
+    }
+
     var name: String { folder.mailbox?.role == .inbox ? String(localized: "inbox_header") : folder.name ?? "" }
 
     var systemImage: String {
-        switch folder.mailbox?.role {
+        if key == "all" { return "tray.2" }
+        return switch folder.mailbox?.role {
         case .inbox: "tray"
         case .drafts: "doc"
         case .sent: "paperplane"

@@ -18,7 +18,7 @@ public struct EmailReference: Codable, Equatable, Hashable, Sendable {
 
     public init(_ email: Email, in account: Account) {
         accountID = account.id
-        id = email.id
+        id = email.serverID
         uid = email.uid?.rawValue
         mailboxName = email.mailboxName
         uidValidity = email.uidValidity.map { UInt32($0) }
