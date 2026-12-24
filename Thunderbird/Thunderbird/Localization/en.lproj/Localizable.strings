@@ -42,7 +42,8 @@
 "identity_default" = "Default";
 "identity_offered" = "On your mail server";
 "identity_title" = "Address";
-"identity_use_default" = "Use for New Messages";
+"identity_use_default" = "Default Address";
+"identity_use_default_footer" = "New messages come from the default address, unless you choose another.";
 "import_add_account" = "Add This Account";
 "import_add_addresses %lld" = "Add New Addresses (%lld)";
 "import_added" = "Added";
@@ -50,7 +51,7 @@
 "import_empty" = "These codes hold no account that can be used here. POP3 accounts can't be.";
 "import_existing_footer" = "You already have this account. Its servers and password stay as they are.";
 "import_footer" = "Takes over accounts and their addresses from Thunderbird on your computer.";
-"import_instructions" = "In Thunderbird on your computer, choose Tools > Export for Mobile. Then point the camera at each code it shows.";
+"import_instructions" = "In Thunderbird on your computer, open Settings and choose Export for Mobile in the list on the left. Then point the camera at each code it shows.";
 "import_no_camera" = "No Camera";
 "import_no_camera_description" = "Allow it for this app in the Settings app, or choose a picture of the code.";
 "import_nothing_new" = "Nothing new";

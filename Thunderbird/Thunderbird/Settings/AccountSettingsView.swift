@@ -196,6 +196,8 @@ private struct IdentityView: View {
                 Section {
                     Toggle("identity_use_default", isOn: $isDefault)
                         .disabled(wasDefault)  // Another one has to take over
+                } footer: {
+                    Text("identity_use_default_footer")
                 }
             }
             .navigationTitle(original.value.isEmpty ? "identity_add" : "identity_title")
