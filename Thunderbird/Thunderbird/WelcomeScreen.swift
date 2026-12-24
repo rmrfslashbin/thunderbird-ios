@@ -4,114 +4,50 @@
 
 import SwiftUI
 
+/// Shown until the first account is added.
 struct WelcomeScreen: View {
     init(_ isPresented: Binding<Bool> = .constant(false)) {
         _isPresented = isPresented
     }
 
-    @Environment(\.openURL) private var openURL: OpenURLAction
     @Binding private var isPresented: Bool
+    @ScaledMetric(relativeTo: .largeTitle) private var logoSize: CGFloat = 96.0
 
     // MARK: View
     var body: some View {
-        VStack {
-            Spacer()
-            Image.logo
-                .resizable()
-                .aspectRatio(contentMode: .fit)
-                .accessibilityLabel("app_name")
-                .frame(height: 172.0)
-            Text("onboarding_welcome_text")
-                .multilineTextAlignment(.center)
-                .padding()
-            Text("onboarding_welcome_text_early")
-                .multilineTextAlignment(.center)
-                .foregroundStyle(.secondary)
-                .padding()
-            Spacer()
-            Spacer()
-            Button(action: {
-                isPresented = true
-            }) {
-                Text("onboarding_welcome_start_button")
-                    .padding(5.5)
+        ScrollView {
+            VStack(spacing: 16.0) {
+                Image("Logo")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: min(logoSize, 160.0))
+                    .foregroundStyle(.tint)
+                    .accessibilityHidden(true)
+                Text("app_name")
+                    .font(.largeTitle.bold())
+                    .accessibilityAddTraits(.isHeader)
+                Text("onboarding_welcome_text")
+                    .foregroundStyle(.secondary)
             }
-            .buttonStyle(.borderedProminent)
-            .padding()
-            Spacer()
-            Text("onboarding_welcome_developed_by")
-                .multilineTextAlignment(.center)
-                .foregroundStyle(.secondary)
-                .font(.caption)
-                .padding()
+            .multilineTextAlignment(.center)
+            .padding(32.0)
+            .containerRelativeFrame(.vertical, alignment: .center)
         }
-        .wallpaper()
+        .scrollBounceBehavior(.basedOnSize)
+        .safeAreaInset(edge: .bottom) {
+            Button {
+                isPresented = true
+            } label: {
+                Text("add_account_header")
+                    .frame(maxWidth: 360.0)
+            }
+            .prominentButton()
+            .controlSize(.large)
+            .padding()
+        }
     }
 }
 
 #Preview("Welcome Screen") {
-    @Previewable @State var isPresented: Bool = false
-
-    WelcomeScreen($isPresented)
-        .sheet(isPresented: $isPresented) {
-            EmptyView()
-                .presentationDragIndicator(.visible)
-        }
-}
-
-private extension View {
-    func wallpaper() -> some View {
-        modifier(WelcomeWallpaperViewModifier())
-    }
-}
-
-struct WelcomeWallpaperViewModifier: ViewModifier {
-
-    // MARK: ViewModifier
-    func body(content: Content) -> some View {
-        content
-            .background {
-                Image.wallpaper
-                    .resizable()
-                    .aspectRatio(contentMode: .fill)
-                    .opacity(0.97)
-                    .ignoresSafeArea()
-                    .containerRelativeFrame(.horizontal)
-                    .background(Color.background)
-            }
-    }
-}
-
-#Preview("Welcome Wallpaper View Modifier") {
-    Rectangle()
-        .fill(.clear)
-        .modifier(WelcomeWallpaperViewModifier())
-}
-
-private extension Image {
-    static var wallpaper: Self { Self("Welcome/Wallpaper") }
-    static var logo: Self { Self("Welcome/Logo") }
-}
-
-#Preview("Welcome Wallpaper Image") {
-    Image.wallpaper
-        .resizable()
-        .aspectRatio(contentMode: .fill)
-        .ignoresSafeArea()
-}
-
-#Preview("Welcome Logo Image") {
-    Image.logo
-        .resizable()
-        .aspectRatio(contentMode: .fit)
-        .padding()
-}
-
-private extension Color {
-    static var background: Self { Self("Welcome/Background") }
-}
-
-#Preview("Welcome Background Color") {
-    Color.background
-        .ignoresSafeArea()
+    WelcomeScreen()
 }

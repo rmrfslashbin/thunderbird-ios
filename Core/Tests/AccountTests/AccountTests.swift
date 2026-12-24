@@ -43,13 +43,13 @@ extension AccountTests {
 extension AccountTests {
     @Test func imapClient() async throws {
         await #expect(throws: IMAPError.self) {
-            let _ = try await Account.imap.imapClient
+            try await Account.imap.withIMAP { _ in }
         }
     }
 
     @Test func jmapClient() async throws {
         await #expect(throws: URLError.self) {
-            let _ = try await Account.jmap.jmapClient
+            try await Account.jmap.withJMAP { _ in }
         }
     }
 }

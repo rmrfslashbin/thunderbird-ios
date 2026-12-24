@@ -1,0 +1,58 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at http://mozilla.org/MPL/2.0/
+
+import Core
+import SwiftUI
+
+/// The app's main screen: mailboxes, the emails in one of them, and the email being read.
+///
+/// The three are side by side where there's room, such as on iPad. On iPhone they follow each other, starting at the first
+/// account's inbox.
+struct MailView: View {
+    @Environment(AccountManager.self) private var accountManager: AccountManager
+    @State private var column: NavigationSplitViewColumn = .content
+    @State private var selection: MailboxSelection?
+
+    // Made once so its `id` doesn't change and restart the load
+    private static let inbox: Mailbox = Mailbox("INBOX", role: .inbox)
+
+    // The chosen mailbox, or the first account's inbox if none is chosen or the chosen one's account was removed
+    private var shown: MailboxSelection? {
+        if let selection, accountManager.account(for: selection.accountID) != nil {
+            return selection
+        }
+        return accountManager.allAccounts.first.map { MailboxSelection(accountID: $0.id, mailbox: Self.inbox) }
+    }
+
+    // MARK: View
+    var body: some View {
+        NavigationSplitView(preferredCompactColumn: $column) {
+            MailboxListView(shown: shown) { mailbox in
+                selection = mailbox
+                column = .content
+            }
+        } content: {
+            EmailListView(shown: shown, account: shown.flatMap { accountManager.account(for: $0.accountID) })
+        } detail: {
+            ContentUnavailableView("email_none_selected", systemImage: "envelope")
+        }
+    }
+}
+
+struct MailboxSelection: Hashable {
+    let accountID: UUID
+    let mailbox: Mailbox
+
+    /// Whether two selections name the same mailbox, even if its counts changed or its `id` was made at another time.
+    func isSame(as other: Self?) -> Bool {
+        guard let other, accountID == other.accountID else { return false }
+        return mailbox.role == .inbox && other.mailbox.role == .inbox || mailbox.name == other.mailbox.name
+    }
+}
+
+#Preview("Mail View") {
+    MailView()
+        .environment(AccountManager())
+        .environment(UnifiedMailboxManager())
+}

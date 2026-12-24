@@ -1,38 +1,28 @@
 {
-  "fill-specializations" : [
+  "fill": {
+    "automatic-gradient": "extended-srgb:0.17647,0.25882,0.39216,1.00000"
+  },
+  "groups": [
     {
-      "value" : {
-        "automatic-gradient" : "extended-gray:1.00000,1.00000"
-      }
-    },
-    {
-      "appearance" : "dark",
-      "value" : {
-        "automatic-gradient" : "extended-gray:0.00000,1.00000"
-      }
-    }
-  ],
-  "groups" : [
-    {
-      "layers" : [
+      "layers": [
         {
-          "glass" : false,
-          "image-name" : "App.svg",
-          "name" : "App"
+          "glass": false,
+          "image-name": "App.svg",
+          "name": "App"
         }
       ],
-      "shadow" : {
-        "kind" : "neutral",
-        "opacity" : 0.5
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.5
       },
-      "specular" : true,
-      "translucency" : {
-        "enabled" : true,
-        "value" : 0.5
+      "specular": true,
+      "translucency": {
+        "enabled": true,
+        "value": 0.5
       }
     }
   ],
-  "supported-platforms" : {
-    "squares" : "shared"
+  "supported-platforms": {
+    "squares": "shared"
   }
 }

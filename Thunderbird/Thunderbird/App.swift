@@ -13,7 +13,6 @@ struct App: SwiftUI.App {
 
     @State private var accountManager: AccountManager = AccountManager()
     @State private var mailboxManager: UnifiedMailboxManager = UnifiedMailboxManager()
-    @State private var featureFlags: FeatureFlags = FeatureFlags(distribution: .current)
 
     // MARK: App
     var body: some Scene {
@@ -22,7 +21,6 @@ struct App: SwiftUI.App {
                 .error()
                 .environment(accountManager)
                 .environment(mailboxManager)
-                .environment(featureFlags)
         }
         #if os(macOS)
         .defaultSize(width: 768.0, height: 512.0)

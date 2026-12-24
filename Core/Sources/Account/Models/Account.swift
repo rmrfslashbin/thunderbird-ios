@@ -258,43 +258,35 @@ extension Account {
 
 /// Adds properties for accessing IMAP and JMAP clients associated with the account.
 extension Account {
-    /// The IMAP client associated with the account.
+    /// Runs `operation` with the account's signed-in IMAP client, connecting first if needed. See ``AccountConnection``.
     ///
-    /// Every sign-in, on a new client or when an existing one reconnects, takes its credential from
-    /// ``AuthorizationProvider``, so it uses a token that is still valid. A token the server rejects is reported to
-    /// the provider, so the next sign-in gets a new one, and may be refreshed and tried once more (see
+    /// Signs in with a current credential, and once more with a new token if the server turns an OAuth token away (see
     /// `IMAPClient.authenticate(with:invalidate:)`).
     ///
-    /// A client that fails to connect or log in isn't kept, so the next access starts with a new one.
-    ///
-    /// - Throws: An error if the server protocol mismatches or connection/login fails.
-    /// - Returns: An `IMAPClient` instance connected and logged in.
-    var imapClient: IMAPClient {
-        get async throws {
-            if let client: IMAPClient = Self.clients[id] as? IMAPClient {
-                // IMAP Client already exists for account ID; reconnect and return
-                if !client.isConnected {
-                    do {
-                        try await client.connect()
-                        try await client.authenticate(with: imapAuthentication, invalidate: invalidate)
-                    } catch {
-                        // The client closed its connection. Forget it too, so the next call starts with a new one.
-                        Self.clients[id] = nil
-                        throw error
-                    }
+    /// - Parameter isRepeatable: Whether `operation` only reads. If the server had closed the connection since it was last
+    ///   used, as servers do after a while, the operation then runs again on a new one.
+    func withIMAP<T>(isRepeatable: Bool = false, _ operation: (IMAPClient) async throws -> T) async throws -> T {
+        let connection: AccountConnection = .shared(id)
+        return try await connection.exclusively {
+            if let client: IMAPClient = connection.imap, client.isConnected {
+                do {
+                    return try await operation(client)
+                } catch IMAPError.notConnected, IMAPError.serverDisconnected {
+                    connection.imap = nil
+                    guard isRepeatable else { throw IMAPError.serverDisconnected }
+                } catch IMAPError.timedOut(let seconds) {
+                    connection.imap = nil  // The answer could still arrive, and be taken for the next command's
+                    throw IMAPError.timedOut(seconds: seconds)
                 }
-                return client
-            } else {
-                // No client exists for account ID; make a new one, connect and return
-                guard let incomingServer else {
-                    throw IMAPError.serverProtocolMismatch
-                }
-                let client: IMAPClient = IMAPClient(try IMAP.Server(incomingServer, authorization: authorization))
-                try await client.connect()
-                try await client.authenticate(with: imapAuthentication, invalidate: invalidate)
-                Self.clients[id] = client  // Donate to shared pool
-                return client
             }
+            guard let server: Server = server(.imap) else {
+                throw IMAPError.serverProtocolMismatch
+            }
+            let client: IMAPClient = IMAPClient(try IMAP.Server(server, authorization: .none))
+            try await client.connect()
+            try await client.authenticate(with: imapAuthentication, invalidate: invalidate)
+            connection.imap = client
+            return try await operation(client)
         }
     }
 
@@ -350,8 +342,7 @@ extension Account {
 
     /// Closes the account's connection, so that the next request connects with the current settings and credential.
     func disconnect() {
-        try? (Self.clients[id] as? IMAPClient)?.disconnect()
-        Self.clients[id] = nil
+        AccountConnection.forget(id)
     }
 
     /// Tell ``AuthorizationProvider`` that a server rejected this credential's OAuth token, so the next sign-in
@@ -361,32 +352,26 @@ extension Account {
         await AuthorizationProvider.shared.invalidate(token, for: self)
     }
 
-    /// The JMAP client associated with the account.
-    ///
-    /// - Throws: An error if the server protocol mismatches or session is not found.
-    /// - Returns: A `JMAPClient` instance with an active session.
-    var jmapClient: JMAPClient {
-        get async throws {
-            if let client: JMAPClient = Self.clients[id] as? JMAPClient, client.session != nil {
-                // JMAP Client already exists for account ID; return
-                return client
-            } else {
-                // No client exists for account ID; start a new session and return
-                guard let server: Server = servers.first else {
-                    throw JMAPError.serverProtocolMismatch
-                }
-                let authorization: Authorization = try await AuthorizationProvider.shared.authorization(for: self)
-                let client: JMAPClient = try await .session(try JMAP.Server(server, authorization: authorization))
-                guard client.session != nil else {
-                    throw JMAPError.sessionNotFound
-                }
-                return client
+    /// Runs `operation` with the account's signed-in JMAP client, starting a session first if needed.
+    func withJMAP<T>(_ operation: (JMAPClient) async throws -> T) async throws -> T {
+        let connection: AccountConnection = .shared(id)
+        return try await connection.exclusively {
+            if let client: JMAPClient = connection.jmap, client.session != nil {
+                return try await operation(client)
             }
+            guard let server: Server = server(.jmap) else {
+                throw JMAPError.serverProtocolMismatch
+            }
+            let authorization: Authorization = try await AuthorizationProvider.shared.authorization(for: self)
+            let client: JMAPClient = try await .session(try JMAP.Server(server, authorization: authorization))
+            guard client.session != nil else {
+                throw JMAPError.sessionNotFound
+            }
+            connection.jmap = client
+            return try await operation(client)
         }
     }
 
-    // Share existing IMAP and JMAP clients associated with account
-    nonisolated(unsafe) private static var clients: [UUID: Any] = [:]
 }
 
 /// Adds functions for accessing emails and email details from the account.
@@ -413,19 +398,20 @@ extension Account {
     public func emails(in mailbox: Mailbox = Mailbox("INBOX", role: .inbox)) async throws -> [Email] {
         switch emailProtocol {
         case .imap:
-            let client: IMAPClient = try await imapClient
-            let status: IMAP.Mailbox.Status = try await client.select(mailbox: IMAP.Mailbox.Name(mailbox.name))
-            // A server MUST report it: "The server MUST return the following untagged responses: EXISTS …" (RFC 9051,
-            // section 6.3.2). Without it the newest messages can't be found, and fetching all of them is what this
-            // avoids.
-            guard let count: Int = status.messageCount else {
-                throw IMAPError.unexpectedResponse("SELECT \(mailbox.name) didn't report a message count")
+            return try await withIMAP(isRepeatable: true) { client in
+                let status: IMAP.Mailbox.Status = try await client.select(mailbox: IMAP.Mailbox.Name(mailbox.name))
+                // A server MUST report it: "The server MUST return the following untagged responses: EXISTS …" (RFC 9051,
+                // section 6.3.2). Without it the newest messages can't be found, and fetching all of them is what this
+                // avoids.
+                guard let count: Int = status.messageCount else {
+                    throw IMAPError.unexpectedResponse("SELECT \(mailbox.name) didn't report a message count")
+                }
+                guard let newest: SequenceSet = SequenceSet.newest(Self.visibleLimit, of: count) else {
+                    return []  // An empty mailbox; fetching from it is an error on some servers
+                }
+                let messages: MessageSet = try await client.fetch(newest)
+                return Self.emails(messages, mailboxName: mailbox.name, uidValidity: status.uidValidity)
             }
-            guard let newest: SequenceSet = SequenceSet.newest(Self.visibleLimit, of: count) else {
-                return []  // An empty mailbox; fetching from it is an error on some servers
-            }
-            let messages: MessageSet = try await client.fetch(newest)
-            return Self.emails(messages, mailboxName: mailbox.name, uidValidity: status.uidValidity)
         case .jmap:
             throw AccountError.emailAddressNotSupported
         }
@@ -469,15 +455,16 @@ extension Account {
             guard let uid: UID = email.uid else {
                 throw IMAPError.capabilityNotSupported("UID")
             }
-            let client: IMAPClient = try await imapClient
-            if let mailboxName: String = email.mailboxName {
-                let status: IMAP.Mailbox.Status = try await client.examine(mailbox: IMAP.Mailbox.Name(mailboxName))
-                if let expected: UIDValidity = email.uidValidity, let actual: UIDValidity = status.uidValidity, actual != expected {
-                    throw IMAPError.unexpectedResponse("UIDVALIDITY of \(mailboxName) changed")
+            return try await withIMAP(isRepeatable: true) { client in
+                if let mailboxName: String = email.mailboxName {
+                    let status: IMAP.Mailbox.Status = try await client.examine(mailbox: IMAP.Mailbox.Name(mailboxName))
+                    if let expected: UIDValidity = email.uidValidity, let actual: UIDValidity = status.uidValidity, actual != expected {
+                        throw IMAPError.unexpectedResponse("UIDVALIDITY of \(mailboxName) changed")
+                    }
                 }
+                let message: Message = try await client.fetch(uid: uid)
+                return Email(message, mailboxName: email.mailboxName, uidValidity: email.uidValidity)
             }
-            let message: Message = try await client.fetch(uid: uid)
-            return Email(message, mailboxName: email.mailboxName, uidValidity: email.uidValidity)
         case .jmap:
             throw AccountError.emailAddressNotSupported
         }
@@ -498,13 +485,13 @@ extension Account {
     public func mailboxes(previous: [Mailbox] = []) async throws -> [Mailbox] {
         switch emailProtocol {
         case .imap:
-            let client: IMAPClient = try await imapClient
-            let listed: [(IMAP.Mailbox, IMAP.Mailbox.Status?)] = try await client.list()
-            let ids: [String: String] = Dictionary(previous.map { ($0.name, $0.id) }, uniquingKeysWith: { first, _ in first })
-            return listed.map { Mailbox($0, id: ids[$0.0.path.name.description]) }  // Transfer ids from previous list
+            return try await withIMAP(isRepeatable: true) { client in
+                let listed: [(IMAP.Mailbox, IMAP.Mailbox.Status?)] = try await client.list()
+                let ids: [String: String] = Dictionary(previous.map { ($0.name, $0.id) }, uniquingKeysWith: { first, _ in first })
+                return listed.map { Mailbox($0, id: ids[$0.0.path.name.description]) }  // Transfer ids from previous list
+            }
         case .jmap:
-            let client: JMAPClient = try await jmapClient
-            return try await client.mailboxes().map { Mailbox($0) }
+            return try await withJMAP { client in try await client.mailboxes().map { Mailbox($0) } }
         }
     }
 
@@ -518,8 +505,7 @@ extension Account {
         case .imap:
             return try await emails(in: mailbox)
         case .jmap:
-            let client: JMAPClient = try await jmapClient
-            return try await client.emails(in: JMAP.Mailbox(name: mailbox.name, id: mailbox.id)).map { Email($0) }
+            return try await withJMAP { client in try await client.emails(in: JMAP.Mailbox(name: mailbox.name, id: mailbox.id)).map { Email($0) } }
         }
     }
 
@@ -530,9 +516,9 @@ extension Account {
     public func createMailbox(_ name: String) async throws {
         switch emailProtocol {
         case .imap:
-            try await imapClient.create(mailbox: IMAP.Mailbox.Name(name))
+            try await withIMAP { try await $0.create(mailbox: IMAP.Mailbox.Name(name)) }
         case .jmap:
-            try await jmapClient.create(mailbox: JMAP.Mailbox(name: name))
+            try await withJMAP { try await $0.create(mailbox: JMAP.Mailbox(name: name)) }
         }
     }
 
@@ -545,9 +531,9 @@ extension Account {
     public func rename(_ mailbox: Mailbox, to name: String) async throws {
         switch emailProtocol {
         case .imap:
-            try await imapClient.rename(mailbox: IMAP.Mailbox.Name(mailbox.name), to: IMAP.Mailbox.Name(name))
+            try await withIMAP { try await $0.rename(mailbox: IMAP.Mailbox.Name(mailbox.name), to: IMAP.Mailbox.Name(name)) }
         case .jmap:
-            try await jmapClient.update(mailbox: JMAP.Mailbox(name: name, isSubscribed: mailbox.isSubscribed, id: mailbox.id))
+            try await withJMAP { try await $0.update(mailbox: JMAP.Mailbox(name: name, isSubscribed: mailbox.isSubscribed, id: mailbox.id)) }
         }
     }
 
@@ -558,9 +544,9 @@ extension Account {
     public func delete(_ mailbox: Mailbox) async throws {
         switch emailProtocol {
         case .imap:
-            try await imapClient.delete(mailbox: IMAP.Mailbox.Name(mailbox.name))
+            try await withIMAP { try await $0.delete(mailbox: IMAP.Mailbox.Name(mailbox.name)) }
         case .jmap:
-            try await jmapClient.destroy(mailbox: JMAP.Mailbox(name: mailbox.name, id: mailbox.id))
+            try await withJMAP { try await $0.destroy(mailbox: JMAP.Mailbox(name: mailbox.name, id: mailbox.id)) }
         }
     }
 
@@ -573,14 +559,15 @@ extension Account {
     public func setSubscribed(_ mailbox: Mailbox, _ isSubscribed: Bool) async throws {
         switch emailProtocol {
         case .imap:
-            let client: IMAPClient = try await imapClient
-            if isSubscribed {
-                try await client.subscribe(mailbox: IMAP.Mailbox.Name(mailbox.name))
-            } else {
-                try await client.unsubscribe(mailbox: IMAP.Mailbox.Name(mailbox.name))
+            try await withIMAP { client in
+                if isSubscribed {
+                    try await client.subscribe(mailbox: IMAP.Mailbox.Name(mailbox.name))
+                } else {
+                    try await client.unsubscribe(mailbox: IMAP.Mailbox.Name(mailbox.name))
+                }
             }
         case .jmap:
-            try await jmapClient.update(mailbox: JMAP.Mailbox(name: mailbox.name, isSubscribed: isSubscribed, id: mailbox.id))
+            try await withJMAP { try await $0.update(mailbox: JMAP.Mailbox(name: mailbox.name, isSubscribed: isSubscribed, id: mailbox.id)) }
         }
     }
 }
