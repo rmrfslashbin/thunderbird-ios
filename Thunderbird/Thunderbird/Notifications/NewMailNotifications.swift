@@ -38,6 +38,8 @@ final class NewMailNotifications {
     private(set) var status: Status = UserDefaults.standard.bool(forKey: key) ? .on : .off
     /// The mail that a tapped notification or a link leads to, until it was opened.
     var link: MailLink?
+    /// Goes up when an email was changed from its notification, so that the list can be read again.
+    private(set) var changes: Int = 0
 
     @ObservationIgnored private let deviceToken: PushToken = PushToken { UIApplication.shared.registerForRemoteNotifications() }
     private static let service: URL = URL(string: "https://api.pbj.webby.sigler.io/api/v1/devices")!
@@ -122,6 +124,27 @@ final class NewMailNotifications {
 
     func didFailToRegister(_ error: Error) {
         deviceToken.receive(.failure(error))
+    }
+
+    /// Does what a notification's button says. If that fails, another notification tells why.
+    func press(_ button: NotificationButton, on link: MailLink) async {
+        await withBackgroundTime {
+            let accounts: [Account] = AccountManager().allAccounts  // The app may have been started just for this
+            do {
+                try await button.perform(on: link, in: accounts)
+                changes += 1
+                let manager: UnifiedMailboxManager = UnifiedMailboxManager()
+                manager.update(accounts: accounts)
+                await manager.refreshMailboxes()
+                UnreadBadge.show(manager.unreadInInboxes)
+            } catch {
+                let content: UNMutableNotificationContent = UNMutableNotificationContent()
+                content.title = String(localized: "notification_button_failed")
+                content.body = (AccountError(error) ?? error).message
+                content.userInfo = ["deep_link": link.url.absoluteString]
+                try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
+            }
+        }
     }
 
     private static var environment: String {
@@ -209,6 +232,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, @preconcurrency UNUser
     // MARK: UIApplicationDelegate
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
+        UNUserNotificationCenter.current().setNotificationCategories([NotificationButton.category])
         Task { await NewMailNotifications.shared.resume() }
         return true
     }
@@ -233,8 +257,16 @@ final class AppDelegate: NSObject, UIApplicationDelegate, @preconcurrency UNUser
     func userNotificationCenter(
         _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void
     ) {
-        NewMailNotifications.shared.link = MailLink(notification: response.notification.request.content.userInfo)
-        completionHandler()
+        let link: MailLink? = MailLink(notification: response.notification.request.content.userInfo)
+        guard let link, let button: NotificationButton = NotificationButton(rawValue: response.actionIdentifier) else {
+            NewMailNotifications.shared.link = link
+            completionHandler()
+            return
+        }
+        Task {
+            await NewMailNotifications.shared.press(button, on: link)
+            completionHandler()  // iOS may stop the app after this
+        }
     }
 }
 

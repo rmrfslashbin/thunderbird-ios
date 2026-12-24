@@ -15,6 +15,8 @@ public enum MailLink: Equatable, Sendable {
     case inbox(accountID: String)
 
     public static let scheme: String = "underveil-mail"
+    /// The kind of notification that is about one message, which has buttons.
+    public static let messageCategory: String = "message"
 
     /// - Returns: `nil` if the link leads nowhere in particular.
     public init?(_ url: URL) {
@@ -25,6 +27,15 @@ public enum MailLink: Equatable, Sendable {
         case ("message", 2): self = .message(id: ids[1], accountID: ids[0])
         case ("inbox", 1): self = .inbox(accountID: ids[0])
         default: return nil
+        }
+    }
+
+    /// The link as a URL, which ``init(_:)`` reads.
+    public var url: URL {
+        func encoded(_ id: String) -> String { id.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? id }
+        return switch self {
+        case .message(let id, let accountID): URL(string: "\(Self.scheme)://message/\(encoded(accountID))/\(encoded(id))")!
+        case .inbox(let accountID): URL(string: "\(Self.scheme)://inbox/\(encoded(accountID))")!
         }
     }
 

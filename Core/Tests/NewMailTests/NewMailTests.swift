@@ -63,4 +63,10 @@ struct MailLinkTests {
     ]) func link(_ url: String, _ expected: MailLink?) throws {
         #expect(MailLink(try #require(URL(string: url))) == expected)
     }
+
+    //Expect: Read the same link again, also from ids with characters that mean something in a URL.
+    @Test(arguments: [MailLink.message(id: "m1", accountID: "b"), .message(id: "a/b?c#d %é", accountID: "x/y"), .inbox(accountID: "b")])
+    func link_isReadBack(_ link: MailLink) {
+        #expect(MailLink(link.url) == link)
+    }
 }

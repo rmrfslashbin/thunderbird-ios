@@ -35,6 +35,7 @@ final class NotificationService: UNNotificationServiceExtension, @unchecked Send
         let link: MailLink? = MailLink(notification: request.content.userInfo)
         let content: UNMutableNotificationContent? = request.content.mutableCopy() as? UNMutableNotificationContent
         if let link { content?.threadIdentifier = link.accountID }
+        if link?.messageID != nil { content?.categoryIdentifier = MailLink.messageCategory }
         guard let content, let settings: NotificationSettings = .saved else {
             contentHandler(request.content)
             return
