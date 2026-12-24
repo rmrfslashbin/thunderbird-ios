@@ -56,6 +56,7 @@ struct MessagePager: View {
             .id(email.id)
             .transition(.push(from: edge))
         }
+        .overlay(alignment: .bottom) { SendingBar() }
         #if os(iOS)
         .gesture(
             SwipeForward {

@@ -61,6 +61,17 @@ extension Account {
         return problem
     }
 
+    /// Finds what would keep a message from being sent, without asking the server.
+    public func check(_ message: OutgoingMessage) throws {
+        guard let sender: EmailAddress = sender(of: message) else {
+            throw AccountError.emailAddressNotFound
+        }
+        let email: SMTP.Email = try message.email(from: sender)
+        guard !(try email.envelopeRecipients).isEmpty else {
+            throw SMTPError.emailRecipientNotFound
+        }
+    }
+
     /// Saves a message in the Drafts mailbox, in place of the draft it was made from.
     public func save(_ message: OutgoingMessage) async throws {
         guard let sender: EmailAddress = sender(of: message) else {

@@ -14,18 +14,35 @@ struct MailView: View {
     @Environment(UnifiedMailboxManager.self) private var mailboxManager: UnifiedMailboxManager
     @State private var column: NavigationSplitViewColumn = .content
     @State private var selection: MailboxSelection?
-    @State private var unfinished: UnfinishedMessage.Saved?
+    @State private var writing: Writing?
+    @State private var outbox: Outbox = Outbox()
     @State private var finishedMessages: Int = 0
     @State private var actions: MailActions = MailActions(MailboxLoader(cache: .shared))
     @State private var opened: Opened?
     @Environment(\.scenePhase) private var scenePhase: ScenePhase
 
+    // The message being written
+    private struct Writing: Identifiable {
+        let message: OutgoingMessage
+        var isReturned: Bool = false
+        var problem: Error?
+
+        // MARK: Identifiable
+        var id: UUID { message.id }
+    }
+
+    // One at a time: the next comes when this one is done
+    private func showReturned() async {
+        guard writing == nil, let returned: Outbox.Returned = await outbox.takeReturned() else { return }
+        writing = Writing(message: returned.message, isReturned: true, problem: returned.problem)
+    }
+
     // Goes up when something other than the list changed what is in it
     private var version: Int {
         #if os(iOS)
-        finishedMessages + NewMailNotifications.shared.changes
+        finishedMessages + outbox.changes + NewMailNotifications.shared.changes
         #else
-        finishedMessages
+        finishedMessages + outbox.changes
         #endif
     }
 
@@ -114,7 +131,7 @@ struct MailView: View {
             ContentUnavailableView("email_none_selected", systemImage: "envelope")
         }
         .environment(\.compose) { message in
-            unfinished = UnfinishedMessage.Saved(message: message, isSending: false)
+            writing = Writing(message: message)
         }
         #if os(iOS)
         .task(id: NewMailNotifications.shared.link) {
@@ -124,7 +141,9 @@ struct MailView: View {
         }
         #endif
         .onChange(of: scenePhase) {
-            if scenePhase == .background { actions.commitNow() }  // The app may not come back
+            guard scenePhase == .background else { return }  // The app may not come back
+            actions.commitNow()
+            outbox.commitNow()
         }
         .task(id: counted) {
             mailboxManager.update(accounts: accountManager.allAccounts)
@@ -136,15 +155,25 @@ struct MailView: View {
             await mailboxManager.refreshMailboxes()
         }
         .error($actions.error)
-        .sheet(item: $unfinished) { saved in
-            ComposeView(saved.message, wasSending: saved.isSending) {
+        .sheet(item: $writing) {
+            Task { await showReturned() }
+        } content: { writing in
+            ComposeView(writing.message, isReturned: writing.isReturned, problem: writing.problem) {
                 finishedMessages += 1
             }
         }
+        .alert("compose_no_copy", isPresented: Binding(get: { outbox.copyError != nil }, set: { if !$0 { outbox.copyError = nil } })) {
+        } message: {
+            Text(verbatim: outbox.copyError?.message ?? "")
+        }
+        .environment(outbox)
+        .onChange(of: outbox.returned.count) {
+            Task { await showReturned() }
+        }
         .task {
-            // A message that was being written when the app was closed
-            guard let saved: UnfinishedMessage.Saved = await UnfinishedMessage.shared.load(), accountManager.account(for: saved.message.accountID) != nil else { return }
-            unfinished = saved
+            // Messages that were being sent or written when the app was closed
+            let saved: [UnfinishedMessage.Saved] = outbox.saved() + [await UnfinishedMessage.shared.load()].compactMap { $0 }
+            outbox.restore(saved.filter { accountManager.account(for: $0.message.accountID) != nil })
         }
     }
 }
