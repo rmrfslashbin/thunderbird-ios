@@ -21,6 +21,8 @@ struct AccountAddView: View {
     @State private var name: String = ""
     @State private var address: String = ""
     @State private var isSearching: Bool = false
+    @State private var isImporting: Bool = false
+    @Environment(\.dismiss) private var dismiss: DismissAction
     @FocusState private var focus: Field?
 
     private var isReady: Bool { address.isEmailAddress && !isSearching }
@@ -59,8 +61,20 @@ struct AccountAddView: View {
             } footer: {
                 Text("account_add_footer")
             }
+            #if os(iOS)
+            Section {
+                Button("import_title", systemImage: "qrcode.viewfinder") { isImporting = true }
+            } footer: {
+                Text("import_footer")
+            }
+            #endif
         }
         .disabled(isSearching)
+        #if os(iOS)
+        .sheet(isPresented: $isImporting) {
+            ImportView { dismiss() }
+        }
+        #endif
         .navigationTitle("add_account_header")
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {

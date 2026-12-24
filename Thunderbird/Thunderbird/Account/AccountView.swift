@@ -17,6 +17,14 @@ struct AccountView: View {
         _password = State(initialValue: account?.storedPassword ?? "")
     }
 
+    /// Adds an account whose servers are known, so that signing in is all that's left.
+    init(adding account: Account, password: String) {
+        original = nil
+        _account = State(initialValue: account)
+        _password = State(initialValue: password)
+        _path = State(initialValue: [.signIn])
+    }
+
     /// The screens after the email address.
     enum Step: Hashable {
         case signIn
@@ -73,10 +81,15 @@ struct AccountView: View {
                 }
             }
             .navigationDestination(for: Step.self) { step in
-                switch step {
-                case .signIn: AccountSignInView($account, password: $password, path: $path, signIn: signIn)
-                case .servers(let isNotFound): ServerSettingsView($account, password: $password, isNotFound: isNotFound, signIn: signIn)
+                Group {
+                    switch step {
+                    case .signIn: AccountSignInView($account, password: $password, path: $path, signIn: signIn)
+                    case .servers(let isNotFound): ServerSettingsView($account, password: $password, isNotFound: isNotFound, signIn: signIn)
+                    }
                 }
+                #if os(iOS)
+                .navigationBarTitleDisplayMode(.inline)
+                #endif
             }
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
