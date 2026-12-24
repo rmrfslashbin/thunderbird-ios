@@ -31,6 +31,8 @@ struct EmailListView: View {
     @State private var isSelecting: Bool = false
     @State private var selected: Set<Email.ID> = []
     @State private var isMarkingAll: Bool = false
+    @State private var expanded: Set<Email.ID> = []  // Emails whose conversation is open
+    @AppStorage("groupsConversations") private var groupsConversations: Bool = true
     private let actions: MailActions
     private let version: Int
     private let shown: MailboxSelection?
@@ -46,7 +48,25 @@ struct EmailListView: View {
         let emails: [Email]
     }
 
-    private var chosen: [Email] { actions.emails.filter { selected.contains($0.id) } }
+    private var chosen: [Email] {
+        actions.conversations.flatMap { conversation in
+            // A closed conversation is selected by its only row
+            isExpanded(conversation) ? conversation.emails.filter { selected.contains($0.id) } : selected.contains(conversation.id) ? conversation.emails : []
+        }
+    }
+
+    private func isExpanded(_ conversation: Conversation) -> Bool { !expanded.isDisjoint(with: conversation.emails.map(\.id)) }
+
+    private func toggle(_ conversation: Conversation) {
+        let isExpanded: Bool = isExpanded(conversation)
+        withAnimation {
+            expanded.subtract(conversation.emails.map(\.id))
+            if !isExpanded { expanded.insert(conversation.id) }
+        }
+    }
+
+    // Results of a search are single emails, and drafts don't answer each other
+    private var isGrouped: Bool { groupsConversations && criteria.isEmpty && shown?.mailbox.role != .drafts }
 
     private var criteria: MailboxLoader.Search { MailboxLoader.Search(text: trimmedSearch, filter: filter) }
 
@@ -103,39 +123,57 @@ struct EmailListView: View {
         }
     }
 
-    @ViewBuilder private func row(_ email: Email) -> some View {
-        if let place {
-            let buttons: MailActionButtons = MailActionButtons(actions: actions, emails: [email], place: place)
-            link(email)
-                .swipeActions(edge: .leading) {
-                    buttons.read
-                        .tint(.blue)
-                    buttons.flag
-                        .tint(.orange)
-                }
-                .swipeActions(edge: .trailing) {
-                    // The first is also what a long swipe does. In the trash that asks first.
-                    buttons.archive
-                        .tint(.indigo)
-                    buttons.trash { deleting = Chosen(emails: [email]) }
-                        .tint(.red)
-                }
-                .contextMenu {
-                    buttons.read
-                    buttons.flag
-                    buttons.archive
-                    Button("move_button", systemImage: "folder") { moving = Chosen(emails: [email]) }
-                    buttons.junk
-                    buttons.trash { deleting = Chosen(emails: [email]) }
-                }
+    @ViewBuilder private func rows(_ conversation: Conversation) -> some View {
+        if conversation.emails.count == 1 {
+            row(conversation.emails)
+        } else if isExpanded(conversation) {
+            ForEach(conversation.emails) { email in
+                row([email], in: email.id == conversation.id ? conversation : nil)
+                    .padding(.leading, email.id == conversation.id ? 0.0 : 20.0)
+            }
         } else {
-            link(email)
+            row(conversation.emails, in: conversation)
         }
     }
 
-    @ViewBuilder private func link(_ email: Email) -> some View {
+    // One email, or a closed conversation, where everything is done to all of its emails
+    @ViewBuilder private func row(_ emails: [Email], in conversation: Conversation? = nil) -> some View {
+        if let place {
+            let buttons: MailActionButtons = MailActionButtons(actions: actions, emails: emails, place: place)
+            HStack {
+                link(emails)
+                if let conversation {
+                    ConversationButton(count: conversation.emails.count, isExpanded: emails.count == 1) { toggle(conversation) }
+                }
+            }
+            .swipeActions(edge: .leading) {
+                buttons.read
+                    .tint(.blue)
+                buttons.flag
+                    .tint(.orange)
+            }
+            .swipeActions(edge: .trailing) {
+                // The first is also what a long swipe does. In the trash that asks first.
+                buttons.archive
+                    .tint(.indigo)
+                buttons.trash { deleting = Chosen(emails: emails) }
+                    .tint(.red)
+            }
+            .contextMenu {
+                buttons.read
+                buttons.flag
+                buttons.archive
+                Button("move_button", systemImage: "folder") { moving = Chosen(emails: emails) }
+                buttons.junk
+                buttons.trash { deleting = Chosen(emails: emails) }
+            }
+        }
+    }
+
+    @ViewBuilder private func link(_ emails: [Email]) -> some View {
+        let email: Email = emails[0]
         if isSelecting {
-            EmailCellView(email: email)  // A link would be dimmed
+            cell(emails)  // A link would be dimmed
         } else if shown?.mailbox.role == .drafts {
             Button {
                 open(draft: email)
@@ -150,10 +188,18 @@ struct EmailListView: View {
             NavigationLink(destination: {
                 MessagePager(email, place: place, actions: actions, loadOlder: loadOlder)
             }) {
-                EmailCellView(email: email)
+                cell(emails)
             }
             .navigationLinkIndicatorVisibility(.hidden)
         }
+    }
+
+    // The newest one stands for all, but new or flagged emails among the rest must not go unnoticed
+    private func cell(_ emails: [Email]) -> some View {
+        var email: Email = emails[0]
+        if emails.contains(where: \.isUnread) { email.set(.seen, false) }
+        if emails.contains(where: { $0.hasFlag(.flagged) }) { email.set(.flagged, true) }
+        return EmailCellView(email: email)
     }
 
     @ViewBuilder private var content: some View {
@@ -183,16 +229,17 @@ struct EmailListView: View {
                 }
             }
         case .emails:
-            let emails: [Email] = actions.emails
+            let conversations: [Conversation] = actions.conversations
             List(selection: isSelecting ? $selected : nil) {
                 if let error: Error = loader.refreshError {
                     outdated(error)
                 }
-                ForEach(emails) { email in
-                    row(email)
+                ForEach(conversations) { conversation in
+                    rows(conversation)
                 }
                 if loader.hasOlder {
-                    older(after: emails.last?.id)
+                    // The last one that was read, since those in the list may all have joined conversations further up
+                    if case .emails(let emails) = loader.content { older(after: emails.last?.id) }
                 }
             }
             .listStyle(.plain)
@@ -200,7 +247,7 @@ struct EmailListView: View {
             .environment(\.editMode, .constant(isSelecting ? .active : .inactive))
             #endif
             .overlay {
-                if emails.isEmpty, !loader.hasOlder {  // The last one was just moved
+                if conversations.isEmpty, !loader.hasOlder {  // The last one was just moved
                     nothing
                 }
             }
@@ -299,6 +346,8 @@ struct EmailListView: View {
                     .disabled(actions.emails.isEmpty)
                     Button("mark_all_read_button", systemImage: "envelope.open") { isMarkingAll = true }
                         .disabled(!criteria.isEmpty || actions.emails.isEmpty)
+                    Divider()
+                    Toggle("group_conversations", systemImage: "bubble.left.and.bubble.right", isOn: $groupsConversations)
                 }
             }
         }
@@ -365,7 +414,9 @@ struct EmailListView: View {
                 }
                 await refresh()
             }
+            .onChange(of: isGrouped, initial: true) { actions.isGrouped = isGrouped }
             .onChange(of: shown) {
+                expanded = []
                 search = ""
                 filter = .all
                 stopSelecting()
@@ -421,6 +472,31 @@ struct EmailListView: View {
                 }
             }
             .error($draftError)
+    }
+}
+
+/// Shows how many emails a conversation has, and opens or closes it.
+private struct ConversationButton: View {
+    let count: Int
+    let isExpanded: Bool
+    let toggle: () -> Void
+
+    // MARK: View
+    var body: some View {
+        Button(action: toggle) {
+            HStack(spacing: 4.0) {
+                Text(count, format: .number)
+                    .monospacedDigit()
+                Image(systemName: "chevron.forward")
+                    .imageScale(.small)
+                    .rotationEffect(.degrees(isExpanded ? 90.0 : 0.0))
+            }
+            .font(.footnote.weight(.semibold))
+            .frame(minWidth: 44.0, minHeight: 44.0, alignment: .trailing)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.borderless)
+        .accessibilityLabel(isExpanded ? "conversation_close" : "conversation_open \(count)")
     }
 }
 

@@ -128,4 +128,19 @@ import Testing
         #expect(place.commonAccount(of: [emails[0], emails[2]])?.id == two.id)
         #expect(MailPlace(Mailbox("Sent"), in: [one]).account(of: Email())?.id == one.id)
     }
+
+    //Expect: Read a conversation to its end before the next one.
+    @Test func conversations() async {
+        let loader: MailboxLoader = MailboxLoader()
+        await loader.load(MailboxSelection(accountID: UUID(), mailbox: Mailbox("INBOX", role: .inbox))) { _, _ in
+            EmailPage(emails: [Email(threadID: ["a"], id: "1"), Email(threadID: ["b"], id: "2"), Email(threadID: ["a"], id: "3")])
+        }
+        let actions: MailActions = MailActions(loader)
+        #expect(actions.emails.map(\.id) == ["1", "2", "3"])
+        actions.isGrouped = true
+        #expect(actions.emails.map(\.id) == ["1", "3", "2"])
+        #expect(actions.email(1, after: actions.emails[0])?.id == "3")
+        actions.move(["1"], to: .trash) {}
+        #expect(actions.emails.map(\.id) == ["2", "3"])
+    }
 }
