@@ -6,11 +6,16 @@ import SwiftUI
 
 /// Shown until the first account is added.
 struct WelcomeScreen: View {
-    init(_ isPresented: Binding<Bool> = .constant(false)) {
-        _isPresented = isPresented
+    /// - Parameters:
+    ///   - isAdding: Set when someone wants to add an account.
+    ///   - isImporting: Set when someone wants to take accounts over from a computer.
+    init(isAdding: Binding<Bool> = .constant(false), isImporting: Binding<Bool> = .constant(false)) {
+        _isAdding = isAdding
+        _isImporting = isImporting
     }
 
-    @Binding private var isPresented: Bool
+    @Binding private var isAdding: Bool
+    @Binding private var isImporting: Bool
     @ScaledMetric(relativeTo: .largeTitle) private var logoSize: CGFloat = 96.0
 
     // MARK: View
@@ -35,13 +40,30 @@ struct WelcomeScreen: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .safeAreaInset(edge: .bottom) {
-            Button {
-                isPresented = true
-            } label: {
-                Text("add_account_header")
+            VStack(spacing: 12.0) {
+                Button {
+                    isAdding = true
+                } label: {
+                    Text("add_account_header")
+                        .frame(maxWidth: 360.0)
+                }
+                .prominentButton()
+                #if os(iOS)
+                Button {
+                    isImporting = true
+                } label: {
+                    Label("import_title", systemImage: "qrcode.viewfinder")
+                        .frame(maxWidth: 360.0)
+                }
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.capsule)
+                Text("import_footer")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
                     .frame(maxWidth: 360.0)
+                #endif
             }
-            .prominentButton()
             .controlSize(.large)
             .padding()
         }

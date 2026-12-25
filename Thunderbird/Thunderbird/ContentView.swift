@@ -7,21 +7,26 @@ import SwiftUI
 
 struct ContentView: View {
     @Environment(AccountManager.self) private var accountManager: AccountManager
-    @State private var isPresented: Bool = false
+    @State private var isAdding: Bool = false
+    @State private var isImporting: Bool = false
 
     // MARK: View
     var body: some View {
         ZStack {
             if accountManager.allAccounts.isEmpty {
-                WelcomeScreen($isPresented)
+                WelcomeScreen(isAdding: $isAdding, isImporting: $isImporting)
             } else {
                 MailView()
             }
         }
-        .sheet(isPresented: $isPresented) {
+        // Here and not on the welcome screen, which goes away with the first account while others may still be waiting
+        .sheet(isPresented: $isAdding) {
             AccountView()
                 .presentationDragIndicator(.visible)
         }
+        #if os(iOS)
+        .sheet(isPresented: $isImporting) { ImportView() }
+        #endif
         .task {
             await accountManager.checkAndRenewExpirations()
         }
