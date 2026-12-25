@@ -23,14 +23,32 @@ public struct EmailTraits: Decodable, Equatable, Sendable {
     let to: [Address]?
     let cc: [Address]?
     let list: String?
+    let unsubscribe: String?
+    let submission: String?
+    let precedence: String?
 
-    private enum CodingKeys: String, CodingKey {
+    fileprivate enum CodingKeys: String, CaseIterable, CodingKey {
         case id, from, to, cc
         case list = "header:List-Id:asText"
+        case unsubscribe = "header:List-Unsubscribe:asRaw"
+        case submission = "header:Auto-Submitted:asText"
+        case precedence = "header:Precedence:asText"
     }
 
     public var senders: [String] { (from ?? []).compactMap { $0.email?.lowercased() } }
     public var recipients: [String] { ((to ?? []) + (cc ?? [])).compactMap { $0.email?.lowercased() } }
+
+    /// How the addresses begin that programs write from.
+    public static let robots: [String] = ["noreply", "no-reply", "no.reply", "no_reply", "donotreply", "do-not-reply"]
+    /// What mail to many says about itself.
+    public static let bulkPrecedences: [String] = ["bulk", "list", "junk"]
+
+    /// Whether it was sent by a program or to many people, by its own account.
+    public var isAutomated: Bool {
+        list != nil || unsubscribe != nil || submission?.trimmingCharacters(in: .whitespaces).lowercased().hasPrefix("auto-") == true
+            || precedence.map { Self.bulkPrecedences.contains($0.trimmingCharacters(in: .whitespaces).lowercased()) } == true
+            || senders.contains { sender in Self.robots.contains { sender.hasPrefix($0) } }
+    }
 
     /// The mailing list that it came from, without the list's description.
     public var listID: String? {
@@ -129,7 +147,7 @@ extension JMAPClient {
         let response: MethodGetResponse = try await perform([
             ScriptMethod(
                 method: "Email/get", accountID: try await currentSession.mailAccountID,
-                arguments: ["ids": ids, "properties": ["id", "from", "to", "cc", "header:List-Id:asText"]], needs: .mail)
+                arguments: ["ids": ids, "properties": EmailTraits.CodingKeys.allCases.map(\.rawValue)], needs: .mail)
         ])
         return try response.decode([EmailTraits].self)
     }

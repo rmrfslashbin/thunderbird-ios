@@ -17,6 +17,8 @@ public struct MailRule: Codable, Equatable, Identifiable, Sendable {
         case list
         /// One of the addresses that it was sent to.
         case recipient
+        /// No person wrote it, as far as one can tell: newsletters, receipts, alerts. It has no value.
+        case automated
 
         // MARK: Identifiable
         public var id: String { rawValue }
@@ -30,7 +32,7 @@ public struct MailRule: Codable, Equatable, Identifiable, Sendable {
     public var folder: String?
     public var marksRead: Bool
     public var stars: Bool
-    /// Whether to notify about it even though it isn't in the inbox.
+    /// Whether to notify about it. Without a rule, that happens for mail in the inbox and not for mail elsewhere.
     public var notifies: Bool
     public var isOn: Bool
 
@@ -51,6 +53,7 @@ public struct MailRule: Codable, Equatable, Identifiable, Sendable {
     /// The value as mail has it, or `nil` if it can't be one.
     public var condition: String? {
         let value: String = value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if field == .automated { return "" }
         guard !value.isEmpty, !value.unicodeScalars.contains(where: { $0.properties.isWhitespace || $0.value < 32 || "<>\"\\*?,;".unicodeScalars.contains($0) }) else { return nil }
         switch field {
         case .sender, .recipient: return value.isEmailAddress ? value : nil
@@ -58,11 +61,24 @@ public struct MailRule: Codable, Equatable, Identifiable, Sendable {
             let domain: String = value.hasPrefix("@") ? String(value.dropFirst()) : value
             return domain.contains(".") && !domain.contains("@") && !domain.hasPrefix(".") && !domain.hasSuffix(".") ? domain : nil
         case .list: return value
+        case .automated: return ""
         }
     }
 
+    /// Whether it does something with what it matches.
+    private var changesSomething: Bool { folder != nil || marksRead || stars || !notifies }
+
     /// Whether it can be saved: it has to match something and do something.
-    public var isComplete: Bool { condition != nil && (folder != nil || marksRead || stars) }
+    public var isComplete: Bool { condition != nil && changesSomething }
+
+    /// Whether all it does is keep later rules from having a say, such as one that ``isQuiet``.
+    public var isException: Bool { condition != nil && !changesSomething }
+
+    /// Whether it leaves mail in the inbox, unread and without a notification.
+    public var isQuiet: Bool { folder == nil && !marksRead && !notifies }
+
+    /// Asks the service that watches the mailbox not to notify. This isn't a standard keyword: `$muted` is about conversations.
+    static let quietKeyword: String = "underveil-quiet"
 
     /// Whether an email matches, as the server would decide.
     public func matches(_ email: EmailTraits) -> Bool {
@@ -72,6 +88,7 @@ public struct MailRule: Codable, Equatable, Identifiable, Sendable {
         case .domain: email.senders.contains { $0.hasSuffix("@\(condition)") || $0.hasSuffix(".\(condition)") }
         case .list: email.listID == condition
         case .recipient: email.recipients.contains(condition)
+        case .automated: email.isAutomated
         }
     }
 
@@ -82,15 +99,21 @@ public struct MailRule: Codable, Equatable, Identifiable, Sendable {
         case .domain: "address :domain :matches \"from\" [\(condition.sieve), \("*.\(condition)".sieve)]"
         case .list: "header :contains \"list-id\" \("<\(condition)>".sieve)"
         case .recipient: "address :is [\"to\", \"cc\"] \(condition.sieve)"
+        case .automated:
+            "anyof(exists \"list-id\", exists \"list-unsubscribe\", header :matches \"auto-submitted\" \"auto-*\", "
+                + "header :is \"precedence\" [\(EmailTraits.bulkPrecedences.map(\.sieve).joined(separator: ", "))], "
+                + "address :localpart :matches \"from\" [\(EmailTraits.robots.map { "\($0)*".sieve }.joined(separator: ", "))])"
         }
     }
 
-    fileprivate var code: String? {
-        guard isOn, isComplete, let test else { return nil }
+    /// - Parameter marksQuiet: Whether to write the mark for ``isQuiet``, which the app before build 18 didn't know.
+    fileprivate func code(marksQuiet: Bool) -> String? {
+        guard isOn, isComplete || (marksQuiet && isException), let test else { return nil }
         var flags: [String] = []
         if marksRead { flags.append("\\Seen") }
         if stars { flags.append("\\Flagged") }
         if folder != nil, notifies, !marksRead { flags.append("$notify") }
+        if marksQuiet, isQuiet { flags.append(Self.quietKeyword) }
         let flagged: String = flags.isEmpty ? "" : " :flags [\(flags.map(\.sieve).joined(separator: ", "))]"
         let action: String = folder.map { "fileinto :create\(flagged) \($0.sieve)" } ?? "keep\(flagged)"
         return "if \(test) {\n    \(action);\n    stop;\n}\n"
@@ -123,11 +146,11 @@ enum MailRuleScript {
         """
     private static let mark: String = "# rule "
 
-    static func text(_ rules: [MailRule]) throws -> String {
+    static func text(_ rules: [MailRule], marksQuiet: Bool = true) throws -> String {
         let encoder: JSONEncoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         return try rules.reduce(into: header) { text, rule in
-            text += "\n\(mark)\(String(decoding: try encoder.encode(rule), as: UTF8.self))\n\(rule.code ?? "")"
+            text += "\n\(mark)\(String(decoding: try encoder.encode(rule), as: UTF8.self))\n\(rule.code(marksQuiet: marksQuiet) ?? "")"
         }
     }
 
@@ -135,7 +158,7 @@ enum MailRuleScript {
         let rules: [MailRule] = text.split(separator: "\n").filter { $0.hasPrefix(mark) }.compactMap { line in
             try? JSONDecoder().decode(MailRule.self, from: Data(line.dropFirst(mark.count).utf8))
         }
-        guard try self.text(rules) == text else { throw MailRuleError.changedElsewhere }
+        guard try self.text(rules) == text || self.text(rules, marksQuiet: false) == text else { throw MailRuleError.changedElsewhere }
         return rules
     }
 

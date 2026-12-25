@@ -66,8 +66,8 @@ extension Account {
         guard mayHaveRules, let condition: String = rule.condition else { return [] }
         return try await withJMAP { client in
             guard let inbox: JMAP.Mailbox = try await client.mailboxes().first(where: { $0.role == .inbox }) else { return [] }
-            // Servers can't be relied on to search for a list
-            let traits: [EmailTraits] = try await client.traits(in: inbox, addressed: rule.field == .list ? nil : condition, limit: Self.ruleLimit)
+            // Servers can't be relied on to search for a header
+            let traits: [EmailTraits] = try await client.traits(in: inbox, addressed: [.list, .automated].contains(rule.field) ? nil : condition, limit: Self.ruleLimit)
             return traits.filter { rule.matches($0) }.map(\.id)
         }
     }

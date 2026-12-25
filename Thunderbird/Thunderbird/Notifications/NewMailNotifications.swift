@@ -309,7 +309,9 @@ struct NewMailNotificationsSection: View {
             .disabled(notifications.status == .working)
             switch notifications.status {
             case .off, .working: EmptyView()
-            case .on: Toggle("notifications_content_toggle", isOn: $showsContent)
+            case .on:
+                Toggle("notifications_content_toggle", isOn: $showsContent)
+                NavigationLink("notifications_choice") { NotificationChoiceView() }
             case .denied:
                 Button("badge_open_settings") {
                     if let url: URL = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) }

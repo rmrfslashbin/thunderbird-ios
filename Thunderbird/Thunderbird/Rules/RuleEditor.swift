@@ -49,6 +49,11 @@ struct RuleEditor: View {
         }
     }
 
+    // Another rule would have kept quiet about what this one matches
+    private var isUsefulException: Bool {
+        rule.isException && model.rules?.contains { $0.id != rule.id && $0.isOn && !$0.notifies } == true
+    }
+
     private func load() async {
         if model.rules == nil { await model.load() }
         guard let email, suggestions.isEmpty, let traits: EmailTraits = try? await model.account.traits(of: email) else { return }
@@ -64,17 +69,19 @@ struct RuleEditor: View {
         defer { isWorking = false }
         var rule: MailRule = rule
         rule.value = rule.condition ?? rule.value
-        let isSaved: Bool = await model.change { rules in
-            if let index: Int = rules.firstIndex(where: { $0.id == rule.id }) {
+        let isSaved: Bool
+        if isNew {
+            isSaved = await model.add(rule)
+        } else {
+            isSaved = await model.change { rules in
+                guard let index: Int = rules.firstIndex(where: { $0.id == rule.id }) else { return }
                 rules[index] = rule
-            } else {
-                rules.append(rule)
             }
         }
         guard isSaved else { return }
         self.rule = rule
         // The rule is saved, so a problem from here on only means that there is no offer
-        matches = rule.isOn ? (try? await model.account.emails(matching: rule)) ?? [] : []
+        matches = rule.isOn && (rule.folder != nil || rule.marksRead || rule.stars) ? (try? await model.account.emails(matching: rule)) ?? [] : []
         if matches.isEmpty { dismiss() } else { isOffering = true }
     }
 
@@ -123,7 +130,7 @@ struct RuleEditor: View {
                         Button("save_button") {
                             Task { await save() }
                         }
-                        .disabled(!rule.isComplete || model.rules == nil)
+                        .disabled(!(rule.isComplete || isUsefulException) || model.rules == nil)
                     }
                 }
             }
@@ -151,12 +158,16 @@ struct RuleEditor: View {
                 Picker("rule_field", selection: field) {
                     ForEach(MailRule.Field.allCases) { Text($0.title).tag($0) }
                 }
-                TextField("rule_value", text: $rule.value)
-                    .serverNameInput()
+                if rule.field != .automated {
+                    TextField("rule_value", text: $rule.value)
+                        .serverNameInput()
+                }
             } header: {
                 Text("rule_if")
             } footer: {
-                if !rule.value.isEmpty, rule.condition == nil {
+                if rule.field == .automated {
+                    Text("rule_automated_footer")
+                } else if !rule.value.isEmpty, rule.condition == nil {
                     Text(rule.field == .sender || rule.field == .recipient ? "rule_value_address" : "rule_value_name")
                 } else if rule.field == .domain {
                     Text("rule_domain_footer")
@@ -177,10 +188,8 @@ struct RuleEditor: View {
                 }
                 Toggle("rule_marks_read", isOn: $rule.marksRead)
                 Toggle("rule_stars", isOn: $rule.stars)
-                if rule.folder != nil {
-                    Toggle("rule_notifies", isOn: Binding(get: { rule.notifies && !rule.marksRead }, set: { rule.notifies = $0 }))
-                        .disabled(rule.marksRead)
-                }
+                Toggle("rule_notifies", isOn: Binding(get: { rule.notifies && !rule.marksRead }, set: { rule.notifies = $0 }))
+                    .disabled(rule.marksRead)
             } header: {
                 Text("rule_then")
             } footer: {
@@ -188,7 +197,9 @@ struct RuleEditor: View {
                     Text("rule_quiet_footer")
                 } else if rule.folder != nil {
                     Text("rule_notifies_footer")
-                } else if rule.condition != nil, !rule.isComplete {
+                } else if isUsefulException {
+                    Text("rule_exception_footer")
+                } else if rule.isException {
                     Text("rule_nothing_footer")
                 }
             }
