@@ -69,6 +69,14 @@ final class RulesModel {
         }
     }
 
+    /// Adds a rule. The one for automated mail matches so much that others have to come before it.
+    @discardableResult func add(_ rule: MailRule) async -> Bool {
+        await change { rules in
+            let index: Int? = rule.field == .automated ? nil : rules.firstIndex { $0.field == .automated }
+            rules.insert(rule, at: index ?? rules.endIndex)
+        }
+    }
+
     static func known(_ error: Error) -> Error { error is MailRuleError ? error : AccountError(error) ?? error }
 }
 
@@ -79,6 +87,7 @@ extension MailRule.Field {
         case .domain: "rule_field_domain"
         case .list: "rule_field_list"
         case .recipient: "rule_field_recipient"
+        case .automated: "rule_field_automated"
         }
     }
 
@@ -91,6 +100,7 @@ extension MailRule.Field {
         case .domain: email.senders.first.flatMap { $0.split(separator: "@").last }.map(String.init)
         case .list: email.listID
         case .recipient: email.recipients.first(where: own.contains) ?? email.recipients.first
+        case .automated: nil
         }
     }
 }
@@ -102,7 +112,11 @@ extension MailRule {
         if let folder { parts.append(String(localized: "rule_does_file \(folder)")) }
         if marksRead { parts.append(String(localized: "rule_marks_read")) }
         if stars { parts.append(String(localized: "rule_stars")) }
-        if folder != nil, notifies, !marksRead { parts.append(String(localized: "rule_notifies")) }
+        if isQuiet {
+            parts.append(String(localized: "rule_quiet"))
+        } else if folder != nil || isException, notifies, !marksRead {
+            parts.append(String(localized: "rule_notifies"))
+        }
         return parts.joined(separator: " · ")
     }
 }

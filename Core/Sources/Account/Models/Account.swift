@@ -620,10 +620,15 @@ extension Account {
         }
     }
 
-    /// The emails that have these ids on the account's server, without their bodies. Others are left out.
-    public func emails(serverIDs ids: [String]) async throws -> [Email] {
+    /// The emails that have these ids on the account's server, without their bodies, and where they are. Others are left out.
+    public func emails(serverIDs ids: [String]) async throws -> [(email: Email, mailbox: Mailbox)] {
         guard emailProtocol == .jmap, !ids.isEmpty else { return [] }
-        return try await withJMAP { try await $0.emails(ids).map { Email($0) } }
+        return try await withJMAP { client in
+            let emails: [JMAP.Email] = try await client.emails(ids)
+            guard !emails.isEmpty else { return [] }
+            let mailboxes: [Mailbox] = try await client.mailboxes().map { Mailbox($0) }
+            return emails.compactMap { email in mailboxes.mailbox(holding: email.mailboxIDs).map { (Email(email), $0) } }
+        }
     }
 
     /// Whether a link is about this account.

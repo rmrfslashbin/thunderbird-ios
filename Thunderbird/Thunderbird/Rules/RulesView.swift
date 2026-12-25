@@ -77,11 +77,16 @@ struct RulesView: View {
                 edited = rule
             } label: {
                 VStack(alignment: .leading, spacing: 2.0) {
-                    Text(rule.field.title)
-                        .font(.footnote)
-                        .foregroundStyle(Color.secondary)
-                    Text(verbatim: rule.value)
-                        .foregroundStyle(Color.primary)
+                    if rule.value.isEmpty {
+                        Text(rule.field.title)
+                            .foregroundStyle(Color.primary)
+                    } else {
+                        Text(rule.field.title)
+                            .font(.footnote)
+                            .foregroundStyle(Color.secondary)
+                        Text(verbatim: rule.value)
+                            .foregroundStyle(Color.primary)
+                    }
                     Text(verbatim: rule.summary)
                         .font(.footnote)
                         .foregroundStyle(Color.secondary)
@@ -95,7 +100,7 @@ struct RulesView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            Toggle(isOn: isOn(rule)) { Text(verbatim: rule.value) }
+            Toggle(isOn: isOn(rule)) { rule.value.isEmpty ? Text(rule.field.title) : Text(verbatim: rule.value) }
                 .labelsHidden()
         }
     }

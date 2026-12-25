@@ -146,6 +146,13 @@
 "compose_photos" = "Choose Photos";
 "compose_remove %@" = "Remove %@";
 "notification_button_failed" = "The Email Wasn't Changed";
+"notifications_choice" = "Which Mail Notifies You";
+"notifications_choice_automated" = "Newsletters and Automated Mail";
+"notifications_choice_footer" = "Mail that was sent to a list or by a program, such as newsletters, receipts and alerts. If this is off, it still arrives in the inbox, but quietly. That can include sign-in codes.";
+"notifications_choice_none" = "No Choices Here";
+"notifications_choice_none_text" = "This needs an account whose mail server can follow rules.";
+"notifications_choice_rules" = "Rules for Senders and Lists";
+"notifications_choice_rules_footer" = "To choose for one sender, open one of their emails, tap Reply, then Create Rule, and turn Notify Me on or off.";
 "notifications_content_toggle" = "Show Sender and Subject";
 "notifications_denied" = "Notifications are turned off for this app in the Settings app.";
 "notifications_failed %@" = "Notifications could not be set up. %@";
@@ -332,6 +339,8 @@
 "rule_field_domain" = "Sender’s Domain";
 "rule_field_list" = "Mailing List";
 "rule_field_recipient" = "Sent To";
+"rule_field_automated" = "Newsletters and Automated Mail";
+"rule_automated_footer" = "Mail that was sent to a list or by a program, such as newsletters, receipts and alerts. It can include sign-in codes.";
 "rule_value" = "Is";
 "rule_value_address" = "This has to be a complete email address.";
 "rule_value_name" = "This has to be a name such as news.example.com.";
@@ -344,6 +353,8 @@
 "rule_stars" = "Flag";
 "rule_quiet_footer" = "You aren’t notified about mail that is marked as read.";
 "rule_notifies" = "Notify Me";
+"rule_quiet" = "Don’t Notify Me";
+"rule_exception_footer" = "You’re notified about this mail, even if a rule further down says not to.";
 "rule_notifies_footer" = "Notify Me needs notifications for new mail to be on in the app’s settings.";
 "rule_does_file %@" = "File into %@";
 "rule_apply_title" = "The Rule Is Saved";

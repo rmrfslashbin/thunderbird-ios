@@ -26,6 +26,7 @@ struct RelatedView: View {
     // An email in one of the app's accounts
     private struct Opened {
         let email: Email
+        let mailbox: Mailbox
         let account: Account
     }
 
@@ -61,12 +62,12 @@ struct RelatedView: View {
         let ids: [String] = found.compactMap(\.serverID)
         var opened: [RelatedEmail.ID: Opened] = [:]
         for account in accountManager.allAccounts {
-            for email in (try? await account.emails(serverIDs: ids)) ?? [] {
+            for (email, mailbox) in (try? await account.emails(serverIDs: ids)) ?? [] {
                 // Another account could use the same id for another email
                 guard let related: RelatedEmail = found.first(where: { $0.serverID == email.id }), let id: String = related.messageID?.withoutBrackets,
                     email.messageID.map(\.withoutBrackets).contains(id)
                 else { continue }
-                opened[related.id] = Opened(email: email, account: account)
+                opened[related.id] = Opened(email: email, mailbox: mailbox, account: account)
             }
         }
         return opened
@@ -84,7 +85,7 @@ struct RelatedView: View {
     @ViewBuilder private func row(_ email: RelatedEmail, _ opened: Opened?) -> some View {
         if let opened {
             NavigationLink {
-                ReadEmailView(opened.email, place: MailPlace(Mailbox("INBOX", role: .inbox), in: [opened.account]))
+                ReadEmailView(opened.email, place: MailPlace(opened.mailbox, in: [opened.account]))
             } label: {
                 EmailCellView(email: opened.email)
             }

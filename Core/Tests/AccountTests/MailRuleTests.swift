@@ -29,6 +29,44 @@ struct MailRuleTests {
         #expect(try MailRuleScript.rules(try MailRuleScript.text([])).isEmpty)
     }
 
+    //Expect: Mail can stay in the inbox without a notification, and an exception before that keeps its own.
+    @Test func script_quiet() throws {
+        let quiet: MailRule = MailRule(field: .automated, notifies: false)
+        let rules: [MailRule] = [MailRule(value: "codes@bank.example"), quiet]
+        let text: String = try MailRuleScript.text(rules)
+        #expect(quiet.isComplete && quiet.isQuiet && rules[0].isException)
+        #expect(try MailRuleScript.rules(text) == rules)
+        #expect(text.contains("if address :is \"from\" \"codes@bank.example\" {\n    keep;\n    stop;\n}"))
+        #expect(text.contains("if anyof(exists \"list-id\", exists \"list-unsubscribe\", "))
+        #expect(text.contains("{\n    keep :flags [\"underveil-quiet\"];\n    stop;\n}"))
+        // Not where it says nothing new
+        #expect(try !MailRuleScript.text([MailRule(value: "a@b.example", folder: "A", notifies: false), MailRule(value: "a@b.example", marksRead: true, notifies: false)]).contains("quiet\""))
+    }
+
+    //Expect: Read what the app wrote before it knew how to be quiet.
+    @Test func script_before() throws {
+        let rules: [MailRule] = [MailRule(value: "a@b.example", stars: true, notifies: false)]
+        let text: String = try MailRuleScript.text(rules, marksQuiet: false)
+        #expect(!text.contains("underveil-quiet"))
+        #expect(try MailRuleScript.rules(text) == rules)
+    }
+
+    //Expect: What programs and lists send, and nothing that a person wrote.
+    @Test(arguments: [
+        ("header:List-Id:asText", "News <news.b.example>", true), ("header:List-Unsubscribe:asRaw", " <https://b.example/u>", true),
+        ("header:Auto-Submitted:asText", "Auto-Generated", true), ("header:Auto-Submitted:asText", "no", false), ("header:Precedence:asText", "Bulk", true),
+        ("header:Precedence:asText", "first-class", false)
+    ]) func matches_automated(_ header: String, _ value: String, _ isAutomated: Bool) throws {
+        let object: [String: Any] = ["id": "1", "from": [["email": "ann@b.example"]], header: value]
+        let email: EmailTraits = try JSONDecoder().decode(EmailTraits.self, from: JSONSerialization.data(withJSONObject: object))
+        #expect(MailRule(field: .automated).matches(email) == isAutomated)
+    }
+
+    @Test func matches_robot() throws {
+        #expect(MailRule(field: .automated).matches(try traits(from: "No-Reply+7@b.example")))
+        #expect(!MailRule(field: .automated).matches(try traits(from: "norman@b.example")))
+    }
+
     //Expect: Refuse to read a script that someone else changed.
     @Test func script_changed() throws {
         let text: String = try MailRuleScript.text([MailRule(value: "a@b.example", folder: "A")])
