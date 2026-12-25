@@ -95,6 +95,12 @@ extension Account {
 }
 
 extension [Mailbox] {
+    /// The mailbox to show an email in that can be in several: the inbox, if that's one of them.
+    func mailbox(holding ids: [String: Bool]) -> Mailbox? {
+        let holding: [Mailbox] = filter { ids[$0.id] == true }
+        return holding.first { $0.role == .inbox } ?? holding.first
+    }
+
     /// The name that a rule knows a folder by: its own after those of the folders that hold it.
     public func rulePath(of mailbox: Mailbox) -> String {
         guard let parent: Mailbox = parent(of: mailbox) else { return mailbox.name }

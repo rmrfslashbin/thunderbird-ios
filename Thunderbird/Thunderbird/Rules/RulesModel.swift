@@ -102,6 +102,7 @@ extension MailRule {
         if let folder { parts.append(String(localized: "rule_does_file \(folder)")) }
         if marksRead { parts.append(String(localized: "rule_marks_read")) }
         if stars { parts.append(String(localized: "rule_stars")) }
+        if folder != nil, notifies, !marksRead { parts.append(String(localized: "rule_notifies")) }
         return parts.joined(separator: " · ")
     }
 }

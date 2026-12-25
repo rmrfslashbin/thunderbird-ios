@@ -35,7 +35,7 @@ public struct MailRule: Codable, Equatable, Identifiable, Sendable {
     public var isOn: Bool
 
     public init(
-        id: UUID = UUID(), field: Field = .sender, value: String = "", folder: String? = nil, marksRead: Bool = false, stars: Bool = false, notifies: Bool = false,
+        id: UUID = UUID(), field: Field = .sender, value: String = "", folder: String? = nil, marksRead: Bool = false, stars: Bool = false, notifies: Bool = true,
         isOn: Bool = true
     ) {
         self.id = id

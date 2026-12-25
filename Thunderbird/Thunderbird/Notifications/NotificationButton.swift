@@ -38,8 +38,8 @@ enum NotificationButton: String, CaseIterable {
         for account in accounts {
             do {
                 guard try await account.matches(link) else { continue }
-                guard let email: Email = try await account.email(for: link) else { continue }
-                return try await perform(on: email, in: account)
+                guard let (email, mailbox): (Email, Mailbox) = try await account.email(for: link) else { continue }
+                return try await perform(on: email, in: mailbox, of: account)
             } catch {
                 problem = problem ?? error
             }
@@ -47,13 +47,12 @@ enum NotificationButton: String, CaseIterable {
         throw problem ?? JMAPError.underlying(URLError(.resourceUnavailable))
     }
 
-    private func perform(on email: Email, in account: Account) async throws {
-        let inbox: Mailbox = Mailbox("INBOX", role: .inbox)
+    private func perform(on email: Email, in mailbox: Mailbox, of account: Account) async throws {
         let reference: EmailReference = EmailReference(email, in: account)
         switch self {
         case .read: try await account.set(.seen, true, for: [reference])
-        case .archive: try await account.archive([email], from: inbox)
-        case .trash: try await account.move([reference], from: inbox, to: .trash)
+        case .archive: try await account.archive([email], from: mailbox)
+        case .trash: try await account.move([reference], from: mailbox, to: .trash)
         }
     }
 }

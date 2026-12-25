@@ -606,14 +606,17 @@ extension Account {
 }
 
 extension Account {
-    /// The email that a link names, without its body.
+    /// The email that a link names, without its body, and the mailbox it's in: the inbox, or where a rule or another app
+    /// put it.
     ///
     /// - Returns: `nil` if the link is about another account, or the email is gone.
-    public func email(for link: MailLink) async throws -> Email? {
+    public func email(for link: MailLink) async throws -> (email: Email, mailbox: Mailbox)? {
         guard emailProtocol == .jmap else { return nil }
         return try await withJMAP { client in
             guard let id: String = link.messageID, client.mailAccountID == link.accountID else { return nil }
-            return try await client.emails([id]).first.map { Email($0) }
+            guard let email: JMAP.Email = try await client.emails([id]).first else { return nil }
+            let mailboxes: [Mailbox] = try await client.mailboxes().map { Mailbox($0) }
+            return mailboxes.mailbox(holding: email.mailboxIDs).map { (Email(email), $0) }
         }
     }
 
