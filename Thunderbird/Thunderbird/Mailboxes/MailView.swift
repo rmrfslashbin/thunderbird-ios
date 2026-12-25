@@ -49,6 +49,7 @@ struct MailView: View {
     // A message that was opened from outside the list
     private struct Opened: Hashable {
         let email: Email
+        let mailbox: Mailbox
         let account: Account
 
         // MARK: Hashable
@@ -66,12 +67,13 @@ struct MailView: View {
                 selection = MailboxSelection(accountID: account.id, mailbox: Self.inbox)
                 column = .content
                 guard link.messageID != nil else { return }
-                guard let email: Email = try await account.email(for: link) else {
+                guard let (email, mailbox): (Email, Mailbox) = try await account.email(for: link) else {
                     problem = problem ?? JMAPError.underlying(URLError(.resourceUnavailable))
                     continue
                 }
                 guard !Task.isCancelled else { return }
-                opened = Opened(email: email, account: account)
+                if mailbox.role != .inbox { selection = MailboxSelection(accountID: account.id, mailbox: mailbox) }
+                opened = Opened(email: email, mailbox: mailbox, account: account)
                 return
             } catch is CancellationError {
                 return
@@ -134,7 +136,7 @@ struct MailView: View {
         } content: {
             EmailListView(shown: shown, place: place, actions: actions, version: version)
                 .navigationDestination(item: $opened) { opened in
-                    MessagePager(opened.email, place: MailPlace(Self.inbox, in: [opened.account]), actions: actions) {}
+                    MessagePager(opened.email, place: MailPlace(opened.mailbox, in: [opened.account]), actions: actions) {}
                 }
         } detail: {
             ContentUnavailableView("email_none_selected", systemImage: "envelope")

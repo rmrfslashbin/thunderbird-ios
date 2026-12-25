@@ -71,6 +71,15 @@ struct MailRuleTests {
         #expect(!MailRule(field: .list, value: "news.b.example").matches(try traits()))
     }
 
+    //Expect: The inbox before other mailboxes, and none that the email isn't in.
+    @Test func mailboxHolding() {
+        let shops: Mailbox = Mailbox("Shops", id: "1")
+        let inbox: Mailbox = Mailbox("Inbox", role: .inbox, id: "2")
+        #expect([shops, inbox].mailbox(holding: ["1": true, "2": true])?.id == "2")
+        #expect([shops, inbox].mailbox(holding: ["1": true])?.id == "1")
+        #expect([shops, inbox].mailbox(holding: ["3": true, "2": false]) == nil)
+    }
+
     //Expect: Names from the top down.
     @Test func rulePath() {
         let top: Mailbox = Mailbox("Shops", id: "1")

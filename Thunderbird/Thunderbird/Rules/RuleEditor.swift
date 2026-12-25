@@ -177,11 +177,17 @@ struct RuleEditor: View {
                 }
                 Toggle("rule_marks_read", isOn: $rule.marksRead)
                 Toggle("rule_stars", isOn: $rule.stars)
+                if rule.folder != nil {
+                    Toggle("rule_notifies", isOn: Binding(get: { rule.notifies && !rule.marksRead }, set: { rule.notifies = $0 }))
+                        .disabled(rule.marksRead)
+                }
             } header: {
                 Text("rule_then")
             } footer: {
-                if rule.folder != nil {
+                if rule.marksRead {
                     Text("rule_quiet_footer")
+                } else if rule.folder != nil {
+                    Text("rule_notifies_footer")
                 } else if rule.condition != nil, !rule.isComplete {
                     Text("rule_nothing_footer")
                 }

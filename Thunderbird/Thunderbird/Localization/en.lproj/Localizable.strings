@@ -320,7 +320,7 @@
 "rules_title" = "Rules";
 "rules_loading" = "Loading Rules";
 "rules_failed" = "Can’t Show the Rules";
-"rules_footer" = "The mail server follows these rules for new mail, even when the app is closed. Only the first rule that matches a message is used. Notifications are only for mail that stays in the inbox.";
+"rules_footer" = "The mail server follows these rules for new mail, even when the app is closed. Only the first rule that matches a message is used. You’re notified about mail that is filed elsewhere only if its rule says so.";
 "rule_add" = "Add Rule";
 "rule_new" = "New Rule";
 "rule_edit" = "Change Rule";
@@ -342,7 +342,9 @@
 "rule_folder_missing" = "This folder isn’t there. It’s created when mail arrives.";
 "rule_marks_read" = "Mark as Read";
 "rule_stars" = "Flag";
-"rule_quiet_footer" = "You aren’t notified about mail that goes to another folder.";
+"rule_quiet_footer" = "You aren’t notified about mail that is marked as read.";
+"rule_notifies" = "Notify Me";
+"rule_notifies_footer" = "Notify Me needs notifications for new mail to be on in the app’s settings.";
 "rule_does_file %@" = "File into %@";
 "rule_apply_title" = "The Rule Is Saved";
 "rule_apply_text %lld" = "The inbox already has matching messages: %lld. Do the same to them?";
