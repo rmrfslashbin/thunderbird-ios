@@ -38,9 +38,9 @@ enum UnreadBadge {
     #if os(iOS)
     nonisolated static let refreshTask: String = "\(Bundle.main.bundleIdentifier ?? "").refresh"
 
-    /// Asks iOS to let the app read the number again later.
+    /// Asks iOS to let the app read the number again later, and clear notifications about mail that was read meanwhile.
     static func scheduleRefresh() {
-        guard UserDefaults.standard.bool(forKey: key) else { return }
+        guard UserDefaults.standard.bool(forKey: key) || UserDefaults.standard.bool(forKey: NewMailNotifications.key) else { return }
         let request: BGAppRefreshTaskRequest = BGAppRefreshTaskRequest(identifier: refreshTask)
         request.earliestBeginDate = .now.addingTimeInterval(15.0 * 60.0)
         try? BGTaskScheduler.shared.submit(request)  // Fails if background refresh is off for the app

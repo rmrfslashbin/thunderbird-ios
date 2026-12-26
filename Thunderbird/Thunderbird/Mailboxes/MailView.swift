@@ -164,6 +164,9 @@ struct MailView: View {
                 guard !Task.isCancelled else { return }
             }
             await mailboxManager.refreshMailboxes()
+            #if os(iOS)
+            await DeliveredMail.clear()
+            #endif
         }
         .onChange(of: mailboxManager.mailboxManagers.flatMap(\.mailboxes)) { followShown() }
         .error($actions.error)

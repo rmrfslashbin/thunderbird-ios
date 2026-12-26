@@ -44,7 +44,12 @@ final class NotificationService: UNNotificationServiceExtension, @unchecked Send
             self.content = content
             deliver = contentHandler
         }
-        Task { finish(await NewMail.read(link, settings)) }
+        Task {
+            async let isCleared: Void = DeliveredMail.clear()  // iOS may stop the extension once this one is shown
+            let mail: NewMail = await NewMail.read(link, settings)
+            await isCleared
+            finish(mail)
+        }
     }
 
     override func serviceExtensionTimeWillExpire() {

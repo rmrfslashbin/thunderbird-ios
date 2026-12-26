@@ -17,6 +17,9 @@ struct App: SwiftUI.App {
         mailboxManager.update(accounts: accountManager.allAccounts)
         await mailboxManager.refreshMailboxes()
         UnreadBadge.show(accountManager.allAccounts.isEmpty ? 0 : mailboxManager.unreadInInboxes)
+        #if os(iOS)
+        await DeliveredMail.clear()
+        #endif
     }
 
     #if os(iOS)

@@ -3,6 +3,7 @@
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
 import Foundation
+import JMAP
 @testable import NewMail
 import Testing
 
@@ -68,5 +69,41 @@ struct MailLinkTests {
     @Test(arguments: [MailLink.message(id: "m1", accountID: "b"), .message(id: "a/b?c#d %é", accountID: "x/y"), .inbox(accountID: "b")])
     func link_isReadBack(_ link: MailLink) {
         #expect(MailLink(link.url) == link)
+    }
+}
+
+struct DeliveredMailTests {
+    private let shown: [String: MailLink] = [
+        "read": .message(id: "1", accountID: "a"), "waiting": .message(id: "2", accountID: "a"), "many": .inbox(accountID: "a"), "other": .message(id: "1", accountID: "b")
+    ]
+    private let accounts: [NotificationSettings.Account] = [.init(user: "a@example.com", host: "a.example.com"), .init(user: "b@example.com", host: "b.example.com")]
+
+    private func done(unread: Int?, waiting: Set<String> = ["2"]) async -> [String] {
+        await DeliveredMail.done(shown, accounts, within: .milliseconds(200)) { account in
+            if account.user == "a@example.com" { return DeliveredMail.Answer(accountID: "a", unread: unread, waiting: waiting) }
+            try? await Task.sleep(for: .seconds(30))  // A server that hangs
+            return nil
+        }
+    }
+
+    //Expect: Remove what was dealt with, and nothing of an account whose server doesn't answer.
+    @Test func done() async {
+        let start: ContinuousClock.Instant = .now
+        #expect(await done(unread: 1) == ["read"])
+        #expect(await done(unread: 0, waiting: []) == ["many", "read", "waiting"])
+        #expect(await done(unread: nil) == ["read"])
+        #expect(start.duration(to: .now) < .seconds(10))
+    }
+
+    //Expect: Only unread mail waits, in the inbox or where a rule filed it, but not once it was thrown away.
+    @Test(arguments: [
+        ("inbox", [String](), true), ("inbox", ["$seen"], false), ("shops", [], false), ("shops", ["$notify"], true), ("shops", ["$notify", "$seen"], false),
+        ("trash", ["$notify"], false), ("gone", ["$notify"], false)
+    ]) func isWaiting(_ mailbox: String, _ keywords: [String], _ expected: Bool) throws {
+        let json: String = #"[{"id":"inbox","name":"Inbox","role":"inbox"},{"id":"shops","name":"Shops"},{"id":"trash","name":"Trash","role":"trash"}]"#
+        let mailboxes: [Mailbox] = try JSONDecoder().decode([Mailbox].self, from: Data(json.utf8))
+        let email: Email = Email(
+            blobID: "", threadID: "", mailboxIDs: [mailbox: true], keywords: Dictionary(uniqueKeysWithValues: keywords.map { ($0, true) }), size: 0, id: "1")
+        #expect(DeliveredMail.isWaiting(email, in: mailboxes) == expected)
     }
 }
