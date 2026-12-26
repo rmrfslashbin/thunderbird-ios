@@ -71,9 +71,7 @@ public struct NewMail: Equatable, Sendable {
 
     private static func answer(_ index: Int, _ account: NotificationSettings.Account, _ link: MailLink?, settings: NotificationSettings) async -> Answer {
         var answer: Answer = Answer(index: index)
-        guard let host: String = account.host, let authorization: Authorization = authorization(for: account.user),
-            let client: JMAPClient = try? await .session(Server(authorization: authorization, host: host, port: account.port))
-        else { return answer }
+        guard let client: JMAPClient = await account.client() else { return answer }
         if settings.showsContent, let id: String = link?.messageID, link?.accountID == client.mailAccountID,
             let email: Email = try? await client.emails([id]).first
         {
@@ -86,7 +84,7 @@ public struct NewMail: Equatable, Sendable {
     }
 
     // An expired token isn't renewed here: the app does that, and a refresh token may work only once
-    private static func authorization(for user: String) -> Authorization? {
+    fileprivate static func authorization(for user: String) -> Authorization? {
         guard let stored: String = Keychain.credentials.read(user).text else { return nil }
         return authorization(stored, user: user)
     }
@@ -98,6 +96,14 @@ public struct NewMail: Equatable, Sendable {
         let parts: [Substring] = text.split(separator: ":", maxSplits: 2, omittingEmptySubsequences: false)
         guard parts.count == 3, let expiration: TimeInterval = TimeInterval(parts[1]), Date(timeIntervalSince1970: expiration) > .now else { return nil }
         return .bearer(String(parts[0]))
+    }
+}
+
+extension NotificationSettings.Account {
+    /// Signs in to the account's server; `nil` if that isn't possible.
+    func client() async -> JMAPClient? {
+        guard let host, let authorization: Authorization = NewMail.authorization(for: user) else { return nil }
+        return try? await .session(Server(authorization: authorization, host: host, port: port))
     }
 }
 
