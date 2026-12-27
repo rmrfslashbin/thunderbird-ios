@@ -101,6 +101,17 @@ extension [Mailbox] {
         return holding.first { $0.role == .inbox } ?? holding.first
     }
 
+    /// The mailboxes that a search of everything leaves out: the trash and junk, unless it was started there.
+    func leftOut(of mailbox: Mailbox) -> [Mailbox] {
+        filter { ($0.role == .trash || $0.role == .junk) && $0.role != mailbox.role }
+    }
+
+    /// Where to say that an email was found that can be in several.
+    func location(of ids: [String: Bool], besides left: [Mailbox]) -> Email.Location? {
+        let isLeft: Set<String> = Set(left.map(\.id))
+        return mailbox(holding: ids.filter { !isLeft.contains($0.key) }).map { Email.Location($0, path: rulePath(of: $0)) }
+    }
+
     /// The name that a rule knows a folder by: its own after those of the folders that hold it.
     public func rulePath(of mailbox: Mailbox) -> String {
         guard let parent: Mailbox = parent(of: mailbox) else { return mailbox.name }

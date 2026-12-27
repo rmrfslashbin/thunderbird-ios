@@ -39,6 +39,9 @@ struct MessagePager: View {
         return email
     }
 
+    // Search results can be in different mailboxes
+    private var here: MailPlace? { place?.holding([email]) }
+
     private var next: Email? { actions.email(1, after: email) }
     private var previous: Email? { actions.email(-1, after: email) }
 
@@ -56,7 +59,7 @@ struct MessagePager: View {
     var body: some View {
         ZStack {
             VStack {  // Without a container, the reader would be replaced without the transition
-                ReadEmailView(email, place: place, actions: actions, asked: $asked)
+                ReadEmailView(email, place: here, actions: actions, asked: $asked)
             }
             .id(email.id)
             .transition(.push(from: edge))
@@ -78,7 +81,7 @@ struct MessagePager: View {
                     show(next, from: .trailing)
                 }
                 .disabled(next == nil)
-                if let place {
+                if let place: MailPlace = here {
                     Menu("more_button", systemImage: "ellipsis") {
                         let buttons: MailActionButtons = MailActionButtons(actions: actions, emails: [current], place: place)
                         // Those that aren't below the email

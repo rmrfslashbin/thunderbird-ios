@@ -466,10 +466,12 @@ extension Account {
     ///   - text: Only fetch emails that contain all of these words, anywhere.
     ///   - filter: Only fetch emails that it lets through.
     ///   - email: Only fetch emails older than this one, the last of the page before.
+    ///   - isEverywhere: Search all other mailboxes too, except the trash and junk. Each email says where it is. IMAP can
+    ///     only search one mailbox.
     /// - Throws: An error if fetching fails, or ``IMAPError/unexpectedResponse(_:)`` if the server didn't say how many
     ///   messages the mailbox holds, or if it renumbered them since `email` was fetched.
-    public func page(of mailbox: Mailbox, limit: Int = visibleLimit, containing text: String? = nil, filter: EmailFilter = .all, after email: Email? = nil) async throws
-        -> EmailPage
+    public func page(of mailbox: Mailbox, limit: Int = visibleLimit, containing text: String? = nil, filter: EmailFilter = .all, after email: Email? = nil, isEverywhere: Bool = false)
+        async throws -> EmailPage
     {
         switch emailProtocol {
         case .imap:
@@ -523,6 +525,18 @@ extension Account {
                     // Emails of the same second come again.
                     conditions.append(.before(received.addingTimeInterval(1.0)))
                     anchor = nil
+                }
+                if isEverywhere {
+                    let mailboxes: [Mailbox] = try await client.mailboxes().map { Mailbox($0) }
+                    let left: [Mailbox] = mailboxes.leftOut(of: mailbox)
+                    if !left.isEmpty { conditions.append(.inMailboxOtherThan(left.map(\.id))) }
+                    let (emails, state): ([JMAP.Email], String?) = try await client.emails(in: nil, limit: limit, where: conditions, after: anchor)
+                    return EmailPage(
+                        emails: emails.map { message in
+                            var email: Email = Email(message)
+                            email.location = mailboxes.location(of: message.mailboxIDs, besides: left)
+                            return email
+                        }, hasOlder: emails.count >= limit, state: state)
                 }
                 let (emails, state): ([JMAP.Email], String?) = try await client.emails(
                     in: try await Self.resolved(mailbox, client), limit: limit, where: conditions, after: anchor)

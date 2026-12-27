@@ -133,6 +133,19 @@ import Testing
         #expect(actions.changes == 1)
     }
 
+    //Expect: Know the mailbox that a search found an email in, and none for emails from several.
+    @Test func holding() {
+        let place: MailPlace = MailPlace(Mailbox("INBOX", role: .inbox, id: "i"), in: [])
+        let trash: Mailbox = Mailbox("Trash", role: .trash, id: "t")
+        var found: Email = Email()
+        found.location = Email.Location(trash, path: "Trash")
+        #expect(place.mailbox(of: found) == trash)
+        #expect(place.holding([found, found]).mailbox == trash)
+        #expect(place.holding([Email()]).mailbox.role == .inbox)
+        #expect(place.holding([]).mailbox.role == .inbox)
+        #expect(place.holding([Email(), found]).mailbox.role == nil)
+    }
+
     //Expect: Sort emails by the account that they belong to.
     @Test func grouped() {
         let one: Account = Account("one@example.com")

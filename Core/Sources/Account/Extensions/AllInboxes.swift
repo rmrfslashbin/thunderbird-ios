@@ -20,10 +20,11 @@ extension [Account] {
     ///   - text: Words that have to be in the emails.
     ///   - filter: Which emails to include.
     ///   - known: The emails that are shown now.
+    ///   - isEverywhere: Search the other mailboxes too.
     /// - Throws: The first account's error if none could be read.
-    public func inboxPage(limit: Int = Account.visibleLimit, containing text: String? = nil, filter: EmailFilter = .all, known: [Email] = []) async throws -> EmailPage {
+    public func inboxPage(limit: Int = Account.visibleLimit, containing text: String? = nil, filter: EmailFilter = .all, known: [Email] = [], isEverywhere: Bool = false) async throws -> EmailPage {
         let results: [Result<EmailPage, Error>] = await pages { account in
-            try await account.page(of: .anyInbox, limit: limit, containing: text, filter: filter)
+            try await account.page(of: .anyInbox, limit: limit, containing: text, filter: filter, isEverywhere: isEverywhere)
         }
         try Task.checkCancellation()
         var problem: Error?
@@ -44,10 +45,10 @@ extension [Account] {
     }
 
     /// The emails that come after those that are shown.
-    public func olderInboxPage(containing text: String? = nil, filter: EmailFilter = .all, after shown: [Email]) async throws -> EmailPage {
+    public func olderInboxPage(containing text: String? = nil, filter: EmailFilter = .all, after shown: [Email], isEverywhere: Bool = false) async throws -> EmailPage {
         let pages: [EmailPage] = try await pages { account in
             // An account may have none here yet, because all of its emails are older
-            try await account.page(of: .anyInbox, containing: text, filter: filter, after: shown.last(of: account))
+            try await account.page(of: .anyInbox, containing: text, filter: filter, after: shown.last(of: account), isEverywhere: isEverywhere)
         }.map { try $0.get() }
         return .merged(pages)
     }

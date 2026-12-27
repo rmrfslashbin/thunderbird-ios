@@ -101,7 +101,9 @@ final class MailActions {
         let groups: [(account: Account, emails: [Email])] = place.grouped(emails)
         move(Set(emails.map(\.id)), to: destination) {
             for (account, emails) in groups {
-                try await Self.move(emails, from: place.mailbox, to: destination, in: account)
+                for emails in Dictionary(grouping: emails, by: { place.mailbox(of: $0).id }).values {
+                    try await Self.move(emails, from: place.mailbox(of: emails[0]), to: destination, in: account)
+                }
             }
         }
     }

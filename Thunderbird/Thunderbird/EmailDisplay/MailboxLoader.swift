@@ -28,6 +28,8 @@ final class MailboxLoader {
         /// Words that have to be in them.
         var text: String = ""
         var filter: EmailFilter = .all
+        /// Whether to look in the other mailboxes too.
+        var isEverywhere: Bool = false
 
         /// The text, if there is any.
         var words: String? { text.isEmpty ? nil : text }

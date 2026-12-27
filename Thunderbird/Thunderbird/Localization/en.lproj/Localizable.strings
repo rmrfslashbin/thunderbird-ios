@@ -275,6 +275,7 @@
 "retry_button" = "Try Again";
 "search_loading" = "Searching";
 "search_prompt" = "Search";
+"search_everywhere" = "All Folders";
 "no_subject" = "No subject";
 "unread_label" = "Unread";
 "flagged_label" = "Flagged";

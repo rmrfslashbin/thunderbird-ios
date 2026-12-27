@@ -57,4 +57,20 @@ struct AccountFoldersTests {
         let gmail: Account = Account(name: "Me", servers: [Server(.smtp, connectionSecurity: .tls, username: "me", hostname: "smtp.gmail.com")])
         #expect(gmail.removal(of: Self.jmap[3], in: Self.jmap) == .label)
     }
+
+    //Expect: Leave out the trash and junk, unless the search starts there, and name the folder that an email is in.
+    @Test func searchEverywhere() {
+        let inbox: Mailbox = Mailbox("INBOX", role: .inbox, id: "i")
+        let archive: Mailbox = Mailbox("Archives", id: "a")
+        let year: Mailbox = Mailbox("2026", parentID: "a", id: "y")
+        let trash: Mailbox = Mailbox("Trash", role: .trash, id: "t")
+        let junk: Mailbox = Mailbox("Junk", role: .junk, id: "j")
+        let mailboxes: [Mailbox] = [inbox, archive, year, trash, junk]
+        #expect(mailboxes.leftOut(of: inbox) == [trash, junk])
+        #expect(mailboxes.leftOut(of: trash) == [junk])
+        #expect(mailboxes.location(of: ["y": true], besides: [trash, junk])?.path == "Archives/2026")
+        #expect(mailboxes.location(of: ["t": true, "y": true], besides: [trash, junk])?.mailbox == year)
+        #expect(mailboxes.location(of: ["y": true, "i": true], besides: [])?.mailbox == inbox)
+        #expect(mailboxes.location(of: ["t": true], besides: [trash]) == nil)
+    }
 }
