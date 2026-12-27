@@ -45,6 +45,11 @@ struct GeneralSettingsView: View {
                 UnreadBadgeSection()
                 UndoSendSection()
                 Section {
+                    NavigationLink("quick_actions_title") { QuickActionsView() }
+                } footer: {
+                    Text("quick_actions_footer")
+                }
+                Section {
                     LabeledContent("about_version", value: version)
                     Link("about_source", destination: Self.source)
                 } header: {

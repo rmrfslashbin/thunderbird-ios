@@ -35,6 +35,8 @@ struct EmailListView: View {
     #if os(iOS)
     @State private var related: RelatedQuery?
     #endif
+    @AppStorage(QuickActions.leadingKey) private var leadingActions: QuickActions = .leading
+    @AppStorage(QuickActions.trailingKey) private var trailingActions: QuickActions = .trailing
     @AppStorage("groupsConversations") private var groupsConversations: Bool = true
     private let actions: MailActions
     private let version: Int
@@ -139,6 +141,20 @@ struct EmailListView: View {
         }
     }
 
+    // The first is also what a long swipe does
+    private func swipes(_ chosen: QuickActions, _ buttons: MailActionButtons) -> some View {
+        ForEach(chosen.actions) { action in
+            buttons.button(action) { action in
+                switch action {
+                case .trash: deleting = Chosen(emails: buttons.emails)  // In the trash
+                case .move: moving = Chosen(emails: buttons.emails)
+                default: break
+                }
+            }
+            .tint(action.tint)
+        }
+    }
+
     // One email, or a closed conversation, where everything is done to all of its emails
     @ViewBuilder private func row(_ emails: [Email], in conversation: Conversation? = nil) -> some View {
         if let place {
@@ -151,19 +167,8 @@ struct EmailListView: View {
                 }
                 // iPad fills selected rows with the app's color, but doesn't say so here
                 .environment(\.backgroundProminence, isSelecting && selected.contains(emails[0].id) ? .increased : .standard)
-                .swipeActions(edge: .leading) {
-                    buttons.read
-                        .tint(.blue)
-                    buttons.flag
-                        .tint(.orange)
-                }
-                .swipeActions(edge: .trailing) {
-                    // The first is also what a long swipe does. In the trash that asks first.
-                    buttons.archive
-                        .tint(.indigo)
-                    buttons.trash { deleting = Chosen(emails: emails) }
-                        .tint(.red)
-                }
+                .swipeActions(edge: .leading) { swipes(leadingActions, buttons) }
+                .swipeActions(edge: .trailing) { swipes(trailingActions, buttons) }
                 .contextMenu {
                     buttons.read
                     buttons.flag

@@ -298,6 +298,18 @@
 //Predictable folder names
 
 //Related things on Underveil
+"quick_actions_title" = "Quick Actions";
+"quick_actions_footer" = "The buttons below an open message, and what swiping a message in the list does.";
+"quick_actions_message" = "Open Message";
+"quick_actions_message_footer" = "The buttons below a message, next to Reply. The other actions are in the menu at the top.";
+"quick_actions_leading" = "Swipe Right in the List";
+"quick_actions_trailing" = "Swipe Left in the List";
+"quick_actions_swipe_footer" = "A long swipe does the first action right away. Actions that don’t fit a folder are left out there, such as Archive in the archive.";
+"quick_actions_change" = "Change Quick Actions";
+"quick_actions_reset" = "Restore Defaults";
+"quick_action_slot %lld" = "Action %lld";
+"quick_action_none" = "None";
+"quick_action_read" = "Read or Unread";
 "related_button" = "Find Related";
 "related_search %@" = "Search Underveil for “%@”";
 "related_title" = "Related";
