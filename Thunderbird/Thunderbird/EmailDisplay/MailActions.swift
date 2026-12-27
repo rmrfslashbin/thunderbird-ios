@@ -424,6 +424,20 @@ struct MailActionButtons {
         }
     }
 
+    /// The button for a quick action.
+    ///
+    /// - Parameter ask: Called for an action that needs an answer first, such as where to move the email.
+    @MainActor @ViewBuilder func button(_ action: QuickAction, ask: @escaping (QuickAction) -> Void) -> some View {
+        switch action {
+        case .archive: archive
+        case .trash: trash { ask(.trash) }
+        case .junk: junk
+        case .read: read
+        case .flag: flag
+        case .move, .related: Button(action.title, systemImage: action.systemImage) { ask(action) }
+        }
+    }
+
     /// - Parameter confirm: Asks before an email in the trash is deleted for good.
     @MainActor func trash(confirm: @escaping () -> Void) -> some View {
         Button(place.mailbox.role == .trash ? "delete_button" : "trash_button", systemImage: "trash", role: .destructive) {

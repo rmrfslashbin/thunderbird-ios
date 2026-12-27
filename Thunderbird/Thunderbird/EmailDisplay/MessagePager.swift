@@ -23,6 +23,9 @@ struct MessagePager: View {
     }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion: Bool
+    @AppStorage(QuickActions.messageKey) private var quickActions: QuickActions = .message
+    @State private var asked: QuickAction?
+    @State private var isCustomizing: Bool = false
     @State private var email: Email
     @State private var edge: Edge = .trailing
     private let place: MailPlace?
@@ -47,11 +50,13 @@ struct MessagePager: View {
         }
     }
 
+    private func isElsewhere(_ action: QuickAction) -> Bool { QuickAction.available.contains(action) && !quickActions.actions.contains(action) }
+
     // MARK: View
     var body: some View {
         ZStack {
             VStack {  // Without a container, the reader would be replaced without the transition
-                ReadEmailView(email, place: place, actions: actions)
+                ReadEmailView(email, place: place, actions: actions, asked: $asked)
             }
             .id(email.id)
             .transition(.push(from: edge))
@@ -76,12 +81,25 @@ struct MessagePager: View {
                 if let place {
                     Menu("more_button", systemImage: "ellipsis") {
                         let buttons: MailActionButtons = MailActionButtons(actions: actions, emails: [current], place: place)
-                        buttons.read
-                        buttons.flag
-                        buttons.junk
+                        // Those that aren't below the email
+                        ForEach([QuickAction.read, .flag, .archive, .move, .junk, .related, .trash].filter(isElsewhere)) { action in
+                            buttons.button(action) { asked = $0 }
+                        }
+                        Divider()
+                        Button("quick_actions_change", systemImage: "slider.horizontal.3") { isCustomizing = true }
                     }
                     .disabled(actions.isGone(email))
                 }
+            }
+        }
+        .sheet(isPresented: $isCustomizing) {
+            NavigationStack {
+                QuickActionsView()
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("done_button") { isCustomizing = false }
+                        }
+                    }
             }
         }
         .task(id: email.id) {

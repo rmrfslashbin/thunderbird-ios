@@ -14,7 +14,9 @@ struct ReadEmailView: View {
     ///   - email: The email to show, from the list.
     ///   - place: Where the email is, to fetch its body and to move it from there; `nil` to show only what `email` holds.
     ///   - actions: Changes the email; `nil` if it can only be read.
-    init(_ email: Email, place: MailPlace?, actions: MailActions? = nil) {
+    ///   - asked: Set by another view to an action that needs an answer first.
+    init(_ email: Email, place: MailPlace?, actions: MailActions? = nil, asked: Binding<QuickAction?> = .constant(nil)) {
+        _asked = asked
         self.place = place
         self.actions = actions
         self.email = email
@@ -23,6 +25,8 @@ struct ReadEmailView: View {
 
     @Environment(\.compose) private var compose: @MainActor (OutgoingMessage) -> Void
     @Environment(\.openURL) private var openURL: OpenURLAction
+    @AppStorage(QuickActions.messageKey) private var quickActions: QuickActions = .message
+    @Binding private var asked: QuickAction?
     @State private var email: Email
     @State private var phase: Phase = .loading
     @State private var showsRemoteContent: Bool = false
@@ -53,6 +57,17 @@ struct ReadEmailView: View {
             // The reader was closed
         } catch {
             phase = .failed(AccountError(error) ?? error)
+        }
+    }
+
+    private func ask(_ action: QuickAction) {
+        switch action {
+        case .move: isMoving = true
+        case .trash: isDeleting = true
+        #if os(iOS)
+        case .related: related = RelatedQuery(email)
+        #endif
+        default: break
         }
     }
 
@@ -128,16 +143,17 @@ struct ReadEmailView: View {
                 ToolbarItemGroup(placement: .bottom) {
                     if let actions, let place {
                         let buttons: MailActionButtons = MailActionButtons(actions: actions, emails: [email], place: place)
-                        buttons.archive
-                        buttons.trash { isDeleting = true }
-                        Button("move_button", systemImage: "folder") { isMoving = true }
+                        ForEach(quickActions.actions) { action in
+                            buttons.button(action, ask: ask)
+                                .disabled(action == .related && !isLoaded)
+                        }
+                    } else {
+                        #if os(iOS)
+                        Button("related_button", systemImage: "text.magnifyingglass") { ask(.related) }
+                            .disabled(!isLoaded)
+                        #endif
                     }
                     Spacer()
-                    #if os(iOS)
-                    Button("related_button", systemImage: "text.magnifyingglass") { related = RelatedQuery(email) }
-                        .disabled(!isLoaded)
-                    Spacer()
-                    #endif
                     Menu("reply_button", systemImage: "arrowshape.turn.up.left") {
                         answers(account)
                         if account.mayHaveRules, let place, ![.drafts, .sent, .junk].contains(place.mailbox.role) {
@@ -164,6 +180,11 @@ struct ReadEmailView: View {
             }
         }
         .disabled(actions?.isGone(email) == true)
+        .onChange(of: asked) {
+            guard let asked else { return }
+            ask(asked)
+            self.asked = nil
+        }
         .onChange(of: actions?.isGone(email)) { _, isGone in
             if isGone == true { dismiss() }
         }
