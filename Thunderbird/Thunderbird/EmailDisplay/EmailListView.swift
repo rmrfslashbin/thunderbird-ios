@@ -23,6 +23,7 @@ struct EmailListView: View {
     @Environment(\.scenePhase) private var scenePhase: ScenePhase
     @State private var connection: Connection = .shared
     @State private var search: String = ""
+    @State private var searchesEverywhere: Bool = true
     @State private var openingDraft: Email.ID?
     @State private var draftError: Error?
     @State private var moving: Chosen?
@@ -73,7 +74,10 @@ struct EmailListView: View {
     // Results of a search are single emails, and drafts don't answer each other
     private var isGrouped: Bool { groupsConversations && criteria.isEmpty && shown?.mailbox.role != .drafts }
 
-    private var criteria: MailboxLoader.Search { MailboxLoader.Search(text: trimmedSearch, filter: filter) }
+    private var criteria: MailboxLoader.Search { MailboxLoader.Search(text: trimmedSearch, filter: filter, isEverywhere: canSearchEverywhere && searchesEverywhere && !trimmedSearch.isEmpty) }
+
+    // IMAP can only search one mailbox at a time
+    private var canSearchEverywhere: Bool { place?.accounts.contains { $0.emailProtocol == .jmap } ?? false }
 
     private var trimmedSearch: String { search.trimmingCharacters(in: .whitespacesAndNewlines) }
 
@@ -82,10 +86,10 @@ struct EmailListView: View {
         let search: MailboxLoader.Search = criteria
         await loader.load(shown, search: search) { limit, page in
             if isAllInboxes {
-                return try await place.accounts.inboxPage(limit: limit, containing: search.words, filter: search.filter, known: page?.emails ?? [])
+                return try await place.accounts.inboxPage(limit: limit, containing: search.words, filter: search.filter, known: page?.emails ?? [], isEverywhere: search.isEverywhere)
             }
             if let page, try await !account.hasChanges(since: page) { return nil }
-            return try await account.page(of: shown.mailbox, limit: limit, containing: search.words, filter: search.filter)
+            return try await account.page(of: shown.mailbox, limit: limit, containing: search.words, filter: search.filter, isEverywhere: search.isEverywhere)
         }
     }
 
@@ -109,9 +113,9 @@ struct EmailListView: View {
         let search: MailboxLoader.Search = criteria
         await loader.loadOlder { last in
             if isAllInboxes, case .emails(let emails) = loader.content {
-                return try await place.accounts.olderInboxPage(containing: search.words, filter: search.filter, after: emails)
+                return try await place.accounts.olderInboxPage(containing: search.words, filter: search.filter, after: emails, isEverywhere: search.isEverywhere)
             }
-            return try await account.page(of: shown.mailbox, containing: search.words, filter: search.filter, after: last)
+            return try await account.page(of: shown.mailbox, containing: search.words, filter: search.filter, after: last, isEverywhere: search.isEverywhere)
         }
     }
 
@@ -157,7 +161,7 @@ struct EmailListView: View {
 
     // One email, or a closed conversation, where everything is done to all of its emails
     @ViewBuilder private func row(_ emails: [Email], in conversation: Conversation? = nil) -> some View {
-        if let place {
+        if let place: MailPlace = place?.holding(emails) {
             let buttons: MailActionButtons = MailActionButtons(actions: actions, emails: emails, place: place)
             link(emails, inset: conversation == nil ? 0.0 : ConversationButton.width)
                 .overlay(alignment: .bottomTrailing) {
@@ -184,11 +188,11 @@ struct EmailListView: View {
         let email: Email = emails[0]
         if isSelecting {
             cell(emails, inset: inset)  // A link would be dimmed
-        } else if shown?.mailbox.role == .drafts {
+        } else if place?.mailbox(of: email).role == .drafts {
             Button {
                 open(draft: email)
             } label: {
-                EmailCellView(email: email)
+                EmailCellView(email: email, folder: folder(of: email))
                     .opacity(openingDraft == email.id ? 0.3 : 1.0)
                     .overlay {
                         if openingDraft == email.id { ProgressView() }
@@ -209,7 +213,11 @@ struct EmailListView: View {
         var email: Email = emails[0]
         if emails.contains(where: \.isUnread) { email.set(.seen, false) }
         if emails.contains(where: { $0.hasFlag(.flagged) }) { email.set(.flagged, true) }
-        return EmailCellView(email: email, inset: inset)
+        return EmailCellView(email: email, inset: inset, folder: folder(of: email))
+    }
+
+    private func folder(of email: Email) -> String? {
+        email.location.map { $0.mailbox.role == .inbox ? $0.mailbox.displayName : $0.path }
     }
 
     @ViewBuilder private var content: some View {
@@ -386,7 +394,7 @@ struct EmailListView: View {
                 .labelStyle(SelectAllLabelStyle())
             }
             ToolbarItemGroup(placement: .bottom) {
-                let buttons: MailActionButtons = MailActionButtons(actions: actions, emails: chosen, place: place, done: stopSelecting)
+                let buttons: MailActionButtons = MailActionButtons(actions: actions, emails: chosen, place: place.holding(chosen), done: stopSelecting)
                 Group {
                     buttons.read
                     Spacer()
@@ -433,6 +441,12 @@ struct EmailListView: View {
         .navigationBarTitleDisplayMode(.inline)
             #endif
             .searchable(text: $search, prompt: "search_prompt")
+            .searchScopes($searchesEverywhere, activation: .onSearchPresentation) {
+                if canSearchEverywhere {
+                    Text("search_everywhere").tag(true)
+                    Text(verbatim: isAllInboxes ? String(localized: "all_inboxes") : shown?.mailbox.displayName ?? "").tag(false)
+                }
+            }
             .task(id: Request(shown: shown, search: criteria)) {
                 if !trimmedSearch.isEmpty {
                     try? await Task.sleep(for: .milliseconds(500))  // Until typing pauses
@@ -444,6 +458,7 @@ struct EmailListView: View {
             .onChange(of: shown) {
                 expanded = []
                 search = ""
+                searchesEverywhere = true
                 filter = .all
                 stopSelecting()
             }
@@ -475,7 +490,7 @@ struct EmailListView: View {
             .animation(.default, value: actions.pending?.id)
             .sheet(item: $moving) { chosen in
                 if let place, let account: Account = place.commonAccount(of: chosen.emails) {
-                    MovePicker(account: account, current: place.mailbox) { target in
+                    MovePicker(account: account, current: place.holding(chosen.emails).mailbox) { target in
                         withAnimation { actions.move(chosen.emails, from: place, to: .mailbox(target)) }
                         stopSelecting()
                     }

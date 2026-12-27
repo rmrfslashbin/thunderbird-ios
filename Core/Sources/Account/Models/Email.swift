@@ -41,6 +41,8 @@ public struct Email: CustomStringConvertible, Identifiable, Sendable {
     public let uidValidity: UIDValidity?  // That mailbox's UIDVALIDITY when fetched; `uid` is stale once it changes
     /// The account it belongs to, if it is shown together with those of other accounts.
     public var accountID: UUID?
+    /// Where it is, if it was looked for in all mailboxes.
+    public var location: Location?
     /// What the server knows it by, which another account can use for something else.
     let serverID: String
 
@@ -124,6 +126,20 @@ public struct Email: CustomStringConvertible, Identifiable, Sendable {
 
     /// Required for `CustomStringConvertible` conformance.
     public var description: String { messageID.first ?? id }
+}
+
+extension Email {
+    /// The mailbox that an email is in.
+    public struct Location: Hashable, Sendable {
+        public let mailbox: Mailbox
+        /// Its name after those of the mailboxes that hold it, such as "Projects/Alpha".
+        public let path: String
+
+        public init(_ mailbox: Mailbox, path: String) {
+            self.mailbox = mailbox
+            self.path = path
+        }
+    }
 }
 
 /// Extends `Email` with computed properties for GMail id's.

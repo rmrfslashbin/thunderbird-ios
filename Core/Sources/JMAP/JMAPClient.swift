@@ -37,16 +37,16 @@ public class JMAPClient {
     /// Fetches the newest emails in a mailbox, newest first.
     ///
     /// - Parameters:
-    ///   - mailbox: The mailbox.
+    ///   - mailbox: The mailbox; `nil` for all.
     ///   - limit: The most emails to fetch.
     ///   - conditions: What else has to be true of the emails.
     ///   - id: Only fetch emails that come after this one in the list. It has to meet the conditions itself.
-    public func emails(in mailbox: Mailbox, limit: Int = 25, where conditions: [Email.Condition] = [], after id: String? = nil) async throws -> (
+    public func emails(in mailbox: Mailbox?, limit: Int = 25, where conditions: [Email.Condition] = [], after id: String? = nil) async throws -> (
         emails: [Email], state: String?
     ) {
         let query: Email.QueryMethod = try Email.QueryMethod(
             try await accountID,
-            filter: .all([.inMailbox(mailbox.id)] + conditions),
+            filter: .all((mailbox.map { [.inMailbox($0.id)] } ?? []) + conditions),
             sort: [.newestFirst],
             limit: limit,
             after: id)

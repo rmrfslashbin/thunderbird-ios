@@ -21,6 +21,16 @@ struct MailPlace {
         return accounts.first { $0.id == id }
     }
 
+    /// The mailbox that an email is in: this one, unless a search found it in another.
+    func mailbox(of email: Email) -> Mailbox { email.location?.mailbox ?? mailbox }
+
+    /// The mailbox that these emails are in, which decides what can be done with them. An unknown one if they are in several.
+    func holding(_ emails: [Email]) -> Self {
+        let mailboxes: [Mailbox] = emails.map(mailbox)
+        guard let first: Mailbox = mailboxes.first else { return self }
+        return Self(mailboxes.allSatisfy { $0.id == first.id } ? first : Mailbox(""), in: accounts)
+    }
+
     /// The emails of each account, in the order of the accounts.
     func grouped(_ emails: [Email]) -> [(account: Account, emails: [Email])] {
         accounts.compactMap { account in

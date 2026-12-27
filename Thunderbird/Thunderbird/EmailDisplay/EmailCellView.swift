@@ -11,6 +11,8 @@ struct EmailCellView: View {
     let email: Email
     /// Room to leave at the end of the lines below the first.
     var inset: CGFloat = 0.0
+    /// Where it was found, if that isn't clear.
+    var folder: String?
 
     @ScaledMetric(relativeTo: .headline) private var dotSize: CGFloat = 10.0
 
@@ -73,6 +75,18 @@ struct EmailCellView: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
                         .padding(.trailing, inset)
+                }
+                if let folder {
+                    HStack(spacing: 4.0) {
+                        Image(systemName: "folder")
+                            .accessibilityHidden(true)
+                        Text(verbatim: folder)
+                            .truncationMode(.head)
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .padding(.top, 2.0)
                 }
             }
         }
